@@ -82,9 +82,9 @@
   const ordenar = ps => [...ps].sort((a, b) => a.dia - b.dia);
 
   const TIPOS = {
-    haflaga: ['Onat HaFlagá', 'וסת הפלגה'],
-    jodesh: ['Onat HaJodesh', 'וסת החודש'],
-    beinonit: ['Onat Benonit', 'וסת הבינונית'],
+    haflaga: ['Onat Haflagá', 'עונת הפלגה'],
+    jodesh: ['Onat Hajodesh', 'עונת החודש'],
+    beinonit: ['Onat Benonit', 'עונה בינונית'],
     orzarua: ['Oná Or Zarúa', 'עונת אור זרוע']
   };
 
@@ -111,9 +111,9 @@
       return cerrar();
     }
 
-    if (!q) consultas.push('Onat HaFlagá: se necesitan dos períodos registrados para conocer el intervalo.');
+    if (!q) consultas.push('Onat Haflagá: se necesitan dos períodos registrados para conocer el intervalo.');
     else if (c.haflaga === 'manual' && p.haflagaManual) add('haflaga', rd(p.haflagaManual), p.parte, { regla: 'Fecha cargada a mano.', datos: `Fecha ingresada: ${p.haflagaManual}.`, criterio: 'Método propio.' });
-    else if (c.haflaga === 'manual') consultas.push('Onat HaFlagá: con tu método la fecha se carga a mano en la ficha.');
+    else if (c.haflaga === 'manual') consultas.push('Onat Haflagá: con tu método la fecha se carga a mano en la ficha.');
     else {
       const intervalo = p.dia - q.dia + 1;
       add('haflaga', p.dia + intervalo - 1, p.parte, {
@@ -133,7 +133,7 @@
     if (d <= largo) jod(new HDate(d, sig.m, sig.y).abs(), 'Misma fecha del mes hebreo.');
     else if (c.dia30 === '29') jod(new HDate(29, sig.m, sig.y).abs(), 'El mes siguiente no tiene día 30: se configuró observar el 29.');
     else if (c.dia30 === '1') jod(new HDate(29, sig.m, sig.y).abs() + 1, 'El mes siguiente no tiene día 30: se configuró observar el 1 del mes posterior.');
-    else consultas.push('Onat HaJodesh: el mes siguiente no tiene día 30. Elegí en Configuración qué fecha anotar.');
+    else consultas.push('Onat Hajodesh: el mes siguiente no tiene día 30. Elegí en Configuración qué fecha anotar.');
 
     const dias = c.beinonit === '30y31' ? [30, 31] : [Number(c.beinonit)];
     for (const k of dias) {

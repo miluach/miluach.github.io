@@ -14,7 +14,7 @@ const hoyCivil = () => new Intl.DateTimeFormat('en-CA', { timeZone: M.CIUDADES[S
 const hoy = () => M.rd(hoyCivil());
 const horaAhora = () => new Intl.DateTimeFormat('es-AR', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: M.CIUDADES[S.perfil.ciudad][2] }).format(new Date());
 
-const RECS = [['separacion','Onot','עונות פרישה'],['haflaga','Onat HaFlagá','וסת הפלגה'],['jodesh','Onat HaJodesh','וסת החודש'],['beinonit','Onat Benonit','וסת הבינונית'],['hefsek','Hefsek Tahará','הפסק טהרה'],['manana','Bediká de la mañana','בדיקת שחרית'],['tarde','Bediká de la tarde','בדיקת ערבית'],['limpios','Siete días limpios','שבעה נקיים'],['mikve','Noche de mikve','ליל טבילה'],['pastilla','Anticonceptivo','גלולה']];
+const RECS = [['separacion','Onot','עונות פרישה'],['haflaga','Onat Haflagá','עונת הפלגה'],['jodesh','Onat Hajodesh','עונת החודש'],['beinonit','Onat Benonit','עונה בינונית'],['hefsek','Hefsek Tahará y Moj Dajuk','הפסק טהרה'],['manana','Bediká de la mañana','בדיקת שחרית'],['tarde','Bediká de la tarde','בדיקת ערבית'],['limpios','Siete días limpios','שבעה נקיים'],['mikve','Noche de mikve','ליל טבילה'],['pastilla','Anticonceptivo','גלולה']];
 
 function nuevoEstado() {
   return { v: 3, anti: { ajustes: {}, elegido: false, tipo: 'combinada', plan: null, nombre: '', activos: 21, pausa: 7, desfase: 3, inicio: '', hora: '21:00', tomas: {} }, perfil: { nombre: '', nac: '', nacHe: '', boda: '', ciudad: 'Buenos Aires', idioma: 'es', extra: '', anticonc: false, mostrarHe: false, ubicAuto: true, gps: null, tema: 'celeste' },
@@ -79,7 +79,7 @@ function eventos(desde, hasta) {
   const ev = [], add = e => { if (e.dia >= desde && e.dia <= hasta) ev.push(e); };
   for (const p of S.periodos) {
     const n = p.fin ? M.rd(p.fin) - M.rd(p.inicio) + 1 : Math.max(1, Math.min(7, hoy() - p.dia + 1));
-    for (let i = 0; i < n; i++) add({ dia: p.dia + i, parte: i ? 'dia' : p.parte, cat: 'periodo', es: i ? `Período, día ${i + 1}` : 'Inicio del período', he: 'וסת', kind: 'reg', ref: p.id });
+    for (let i = 0; i < n; i++) add({ dia: p.dia + i, parte: i ? 'dia' : p.parte, cat: 'periodo', es: i ? `Período, día ${i + 1}` : 'Inicio del período', he: '', kind: 'reg', ref: p.id });
   }
   for (const v of todasVestot().vestot) add({ ...v, cat: v.tipo, es: M.TIPOS[v.tipo][0], he: M.TIPOS[v.tipo][1], kind: 'hal', vest: v });
   for (const hf of S.purif) {
@@ -91,11 +91,11 @@ function eventos(desde, hasta) {
   }
   if (simActiva()) {
     const dur = Math.round(M.estadisticas(S.periodos).promDur || 5), pl = S.anti.plan;
-    const pinta = (l, cat, es, kind) => { for (const x of l) if (x.sangrado && x.sangrado >= hoy()) for (let i = 0; i < dur; i++) add({ dia: x.sangrado + i, parte: 'dia', cat, es: i ? es + ', continúa' : es, he: 'וסת משוער', kind, centro: i === 0 }); };
+    const pinta = (l, cat, es, kind) => { for (const x of l) if (x.sangrado && x.sangrado >= hoy()) for (let i = 0; i < dur; i++) add({ dia: x.sangrado + i, parte: 'dia', cat, es: i ? es + ', continúa' : es, he: '', kind, centro: i === 0 }); };
     for (const x of M.blisters(S.anti, 0, 0, 30)) { if (x.finActivas >= hoy()) add({ dia: x.finActivas, parte: 'dia', cat: 'pastilla', es: 'Última pastilla activa', he: 'גלולה', kind: 'reg' }); if (x.inicio > hoy()) add({ dia: x.inicio, parte: 'dia', cat: 'pastilla', es: 'Empezás blíster nuevo', he: 'גלולה', kind: 'reg' }); }
     pinta(M.blisters(S.anti, 0, 0, 30), 'estimado', pl ? 'Sangrado sin cambios' : 'Sangrado estimado por blíster', 'est');
     if (pl) pinta(M.blisters(S.anti, pl.extra, pl.k, 30, pl.inicio), 'sim', 'Sangrado en tu escenario', 'sim');
-  } else for (const e of M.estimados(S.periodos, hasta)) for (let d = e.desde; d <= e.hasta; d++) add({ dia: d, parte: 'dia', cat: 'estimado', es: d === e.inicio ? 'Período estimado' : 'Ventana estimada', he: 'וסת משוער', kind: 'est', centro: d === e.inicio });
+  } else for (const e of M.estimados(S.periodos, hasta)) for (let d = e.desde; d <= e.hasta; d++) add({ dia: d, parte: 'dia', cat: 'estimado', es: d === e.inicio ? 'Período estimado' : 'Ventana estimada', he: '', kind: 'est', centro: d === e.inicio });
   return ev.sort((a, b) => a.dia - b.dia || (a.parte === 'noche' ? -1 : 1));
 }
 
@@ -103,7 +103,8 @@ function eventos(desde, hasta) {
 const fg = n => { const g = M.greg(n); return `${DOW[g.getDay()]} ${g.getDate()} ${MESES[g.getMonth()].slice(0, 3)} ${g.getFullYear()}`; };
 const fhe = n => { const h = M.hd(n); return h.render('es').replace('º', '') + ` <span class="he">· ${h.renderGematriya()}</span>`; };
 const onaTxt = p => p === 'dia' ? bi('Oná diurna', 'עונת יום') : bi('Oná nocturna', 'עונת לילה');
-const cuando = e => `${e.parte === 'noche' ? 'Noche previa al ' : ''}${fg(e.dia)} · ${fhe(e.dia)}`;
+const diaNoche = p => p === 'noche' ? '<b>de noche</b>' : '<b>de día</b>';
+const cuando = e => `${e.vest ? diaNoche(e.parte) + ' · ' : ''}${e.parte === 'noche' ? 'noche previa al ' : ''}${fg(e.dia)} · ${fhe(e.dia)}`;
 const faltan = n => { const d = n - hoy(); return d === 0 ? 'hoy' : d === 1 ? 'mañana' : d > 0 ? `en ${d} días` : `hace ${-d} días`; };
 const KIND = { sim: '<span class="tag sim">Simulación, no es un cálculo halájico</span>', hal: '<span class="tag hal">Cálculo halájico</span>', est: '<span class="tag est">Estimación, no halájica</span>', reg: '<span class="tag">Registrado</span>' };
 const civil = e => e.parte === 'noche' ? e.dia - 1 : e.dia;
@@ -131,7 +132,7 @@ function vInicio() {
   let bed = 'Sin bedikot pendientes';
   for (const hf of S.purif) { const pl = planDe(hf); if (!pl?.valido || hf.mikveHecha) continue;
     for (const l of pl.limpios) { if (l.dia < t) continue; const b = hf.bedikot[l.n] || {}; const k = ['m', 't'].find(k => !b[k] || b[k].estado === 'pendiente'); if (k) { bed = `${k === 'm' ? 'Mañana' : 'Tarde'} del día ${l.n} (${faltan(l.dia)})`; break; } } }
-  const vb = ev.find(e => e.vest?.bedika && !S.cumpl[e.vest.id]?.bedika); if (bed === 'Sin bedikot pendientes' && vb) bed = `Por ${vb.es} (${faltan(vb.dia)})`;
+  const vb = ev.find(e => e.vest?.bedika && !S.cumpl[e.vest.id]?.bedika); if (bed === 'Sin bedikot pendientes' && vb) bed = `Por ${vb.es}, ${diaNoche(vb.parte)} (${faltan(civil(vb))})`;
   const z = M.zmanim(hoyCivil(), S.perfil.ciudad);
   const prox = ev.filter(e => !['limpio', 'periodo', 'estimado'].includes(e.cat)).slice(0, 7);
   const kpi = (k, v, a) => `<div class="card kpi" ${a || ''}><h3>${k}</h3><p>${v}</p></div>`;
@@ -140,7 +141,7 @@ function vInicio() {
   <p class="lugar">${lugarTxt()}<br>Sol ${z.netz} – ${z.shkia} · estrellas ${z.tzeit}</p>
   ${avisoPatron()}${recordatoriosHoy()}${S.anti.elegido ? '' : preguntaPastillas()}
   <div class="grid kpis">
-  ${kpi('Próxima Oná', sep ? `${fg(civil(sep))} · ${sep.es} · ${faltan(civil(sep))}${sep.parte === 'noche' ? ' · por la noche' : ''}` : 'Sin fecha')}
+  ${kpi('Próxima Oná', sep ? `${fg(civil(sep))} · ${sep.es} · ${faltan(civil(sep))} · ${diaNoche(sep.parte)}` : 'Sin fecha')}
   ${kpi('Próxima bediká', bed)}
   ${kpi('Próxima mikve', mk ? `${fg(mk.dia - 1)} a la noche · ${faltan(mk.dia - 1)}` : 'Sin fecha')}
   </div>
@@ -150,14 +151,14 @@ function vInicio() {
 }
 const lugarTxt = () => S.perfil.ubicAuto ? (ubicEstado === 'gps' ? 'Tu ubicación actual' : `${esc(S.perfil.ciudad)} · según la zona horaria del teléfono`) : `${esc(S.perfil.ciudad)} · elegida a mano`;
 const preguntaPastillas = () => `<div class="card"><h3>¿Tomás pastillas anticonceptivas?</h3><p class="muted">Según tu respuesta, la app muestra unas opciones u otras.</p><div class="row" style="margin-top:8px"><button class="pri" data-a="pastillas" data-v="si">Sí, tomo</button><button data-a="pastillas" data-v="no">No tomo</button></div></div>`;
-/* Por defecto, los avisos de la tarde salen 30 minutos antes de la Shkiá. */
+/* Por defecto, los avisos de la tarde salen 30 minutos antes de la Shekiá. */
 const antesShkia = n => { const [h, m] = M.zmanim(M.iso(n), S.perfil.ciudad).shkia.split(':').map(Number), x = h * 60 + m - 30; return `${String(Math.floor(x / 60)).padStart(2, '0')}:${String(x % 60).padStart(2, '0')}`; };
 function recordatoriosHoy() {
   const t = hoy(), R = S.recordatorios, l = [];
   const cuandoEs = n => n === t ? 'Hoy' : 'Mañana';
   for (const e of eventos(t, t + 2)) {
     const c = civil(e); if (c < t || c > t + 1) continue;
-    if (e.vest) { if (R.separacion.on && R[e.cat]?.on !== false) l.push(`<b>${cuandoEs(c)}${e.parte === 'noche' ? ' a la noche' : ''}: ${e.es}</b> · aviso ${R[e.cat]?.hora || antesShkia(c)}`); }
+    if (e.vest) { if (R.separacion.on && R[e.cat]?.on !== false) l.push(`<b>${cuandoEs(c)} ${e.parte === 'noche' ? 'de noche' : 'de día'}: ${e.es}</b> · aviso ${R[e.cat]?.hora || antesShkia(c)}`); }
     else if (e.cat === 'limpio') { if (R.limpios.on) l.push(`<b>${cuandoEs(c)}: Bediká a la mañana (${R.manana.hora || '08:00'}) y a la tarde (${R.tarde.hora || antesShkia(c)})</b> · día limpio ${e.n}`); }
     else if (e.cat === 'mikve' && R.mikve.on) l.push(`<b>${cuandoEs(c)} a la noche: Mikve</b>`);
   }
@@ -188,7 +189,7 @@ function mes(c, mini) {
   return `<div class="row between"><button data-a="nav" data-v="-1" aria-label="Anterior">‹</button><div style="text-align:center"><h3>${MESES[m - 1]} ${y}</h3><small>${ha.getMonthName()} – ${hb.getMonthName()} ${hb.getFullYear()}</small></div><button data-a="nav" data-v="1" aria-label="Siguiente">›</button></div>
   <div style="margin-top:8px">${rejilla(d0, total, eventos(d0, d0 + total), d => d < ini || d >= ini + n)}</div>${mini ? '' : leyenda()}`;
 }
-const leyenda = () => `<div class="legend">${[['periodo','Período'],['estimado','Estimado'],['haflaga','HaFlagá'],['jodesh','HaJodesh'],['beinonit','Benonit'],['orzarua','Or Zarúa'],['hefsek','Hefsek'],['limpio','Días limpios y bedikot'],['mikve','Mikve'],['sim','Simulado'],['pastilla','Pastillas: empezar y frenar'],['viaje','Viaje (línea inferior)']].map(([c, t]) => `<span><i style="background:var(--c-${c})"></i>${t}</span>`).join('')}</div>`;
+const leyenda = () => `<div class="legend">${[['periodo','Período'],['estimado','Estimado'],['haflaga','Haflagá'],['jodesh','Hajodesh'],['beinonit','Benonit'],['orzarua','Or Zarúa'],['hefsek','Hefsek'],['limpio','Días limpios y bedikot'],['mikve','Mikve'],['sim','Simulado'],['pastilla','Pastillas: empezar y frenar'],['viaje','Viaje (línea inferior)']].map(([c, t]) => `<span><i style="background:var(--c-${c})"></i>${t}</span>`).join('')}</div>`;
 function vCalendario() {
   let cuerpo = '';
   if (modoCal === 'mes') cuerpo = mes(cur);
@@ -214,7 +215,7 @@ function vFicha() {
   const r = M.vestot(p, q, S.criterios);
   let out = `${avisoPatron()}<div class="row between"><button data-a="pasar" data-v="-1" ${i ? '' : 'disabled'}>‹ Anterior</button><small>Ficha ${i + 1} de ${l.length}</small><button data-a="pasar" data-v="1" ${i < l.length - 1 ? '' : 'disabled'}>Siguiente ›</button></div>
   <h1 style="margin-top:10px">Ficha del ${fgc(M.rd(p.inicio))}</h1><p><button class="pri ancho" data-a="rav">Enviar al Rav</button></p>
-  <section class="hoja"><div class="titulo"><span>Período ${he('וסת')}</span><button class="link" data-a="editPeriodo" data-v="${p.id}">Editar</button></div>
+  <section class="hoja"><div class="titulo"><span>Período</span><button class="link" data-a="editPeriodo" data-v="${p.id}">Editar</button></div>
   ${dato('Fecha gregoriana', `${diaSem(M.rd(p.inicio))} ${fgc(M.rd(p.inicio))}`)}${dato('Fecha hebrea', fhe(p.dia) + (p.parte === 'noche' ? `<br><small>Empezó la noche del ${fgc(M.rd(p.inicio) < p.dia ? M.rd(p.inicio) : p.dia - 1)}</small>` : ''))}${dato('Oná', p.parte === 'dia' ? bi('Diurna', 'עונת יום') : bi('Nocturna', 'עונת לילה'))}${dato('Hora', p.hora ? esc(p.hora) : '—')}${dato('Intervalo desde el anterior', q ? `${p.dia - q.dia + 1} días` : '—')}${p.notas ? dato('Notas', esc(p.notas)) : ''}</section>`;
 
   const ref = p.dia + S.criterios.minDias - 1;
@@ -237,7 +238,7 @@ function vFicha() {
 
   const sig = l[i + 1];
   out += `<h2>Tus Onot ${he('עונות פרישה')}</h2><small>Seguimiento: mujer ${S.criterios.seguimiento} · <button class="link" data-a="ir" data-v="ajustes">configurar</button>${sig ? ' · ya hay un período posterior: estas fechas quedan como historial' : ''}</small>${r.consultas.map(c => `<div class="warn">${c}</div>`).join('')}`;
-  if (S.criterios.haflaga === 'manual' && S.criterios.seguimiento === 'irregular') out += `<p><button data-a="manualHaflaga">Cargar fecha de HaFlagá</button></p>`;
+  if (S.criterios.haflaga === 'manual' && S.criterios.seguimiento === 'irregular') out += `<p><button data-a="manualHaflaga">Cargar fecha de Haflagá</button></p>`;
   out += r.vestot.map(v => { const c = S.cumpl[v.id] || {}; return `<section class="hoja"><div class="titulo"><span><i class="dot" style="background:var(--c-${v.tipo})"></i> ${M.TIPOS[v.tipo][0]} ${he(M.TIPOS[v.tipo][1])}</span></div>
     ${v.intervalo && v.tipo === 'haflaga' ? dato('Intervalo', `${v.intervalo} días`) : ''}${dato('Día de la semana', diaSem(v.dia))}${dato('Fecha gregoriana', fgc(v.dia))}${dato('Fecha hebrea', fhe(v.dia))}${dato('Oná', v.parte === 'dia' ? 'Diurna' : 'Nocturna (empieza la tarde anterior)')}
     <details><summary>¿Cómo se calculó?</summary>${v.regla}<br>${v.datos}<br>${v.criterio}</details>
@@ -258,7 +259,8 @@ function vHistorial() {
 
 /* ---------- anticonceptivos (organización y simulación) ---------- */
 const simActiva = () => S.perfil.anticonc && S.anti.inicio;
-const AVISO = '<div class="warn">Es una cuenta de calendario, no una indicación médica. Antes de cambiar la toma hablá con tu médico. El sangrado puede aparecer en otra fecha, incluso durante el viaje.</div>';
+const RAV_PASTILLAS = '<div class="warn"><b>Primero preguntale a tu Rav.</b> No tomes ni cambies pastillas para mover fechas sin su consentimiento. Consultá también con tu médico.</div>';
+const AVISO = RAV_PASTILLAS + '<div class="warn">Es una cuenta de calendario, no una indicación médica. Antes de cambiar la toma hablá con tu médico. El sangrado puede aparecer en otra fecha, incluso durante el viaje.</div>';
 const largoSang = () => Math.round(M.estadisticas(S.periodos).promDur || 5);
 const blisterHoy = () => Math.max(0, M.blisters(S.anti, 0, 0, 60).filter(b => b.inicio <= hoy()).length - 1);
 
@@ -293,7 +295,7 @@ function tarjetaAjuste() {
   <div class="row centro"><button data-a="masmenos" data-v="-7">Sacar 7</button><button data-a="masmenos" data-v="7">Agregar 7</button>${x.ajuste ? `<button data-a="sinAjuste">Volver a ${a.activos}</button>` : ''}</div>
   ${x.ajuste ? `<p class="efecto">${x.ajuste > 0 ? 'Agregaste ' + x.ajuste : 'Sacaste ' + -x.ajuste}. ${x.pausa ? `El sangrado pasa del <s>${fgc(sinEste.sangrado)}</s> al <b>${fgc(x.sangrado)}</b>.` : ''}</p>` : ''}
   ${dato('Última activa', fg(x.finActivas))}${x.pausa ? dato('Te vendría aprox.', fg(x.sangrado)) : ''}${dato('Blíster siguiente', fg(x.inicio + x.activos + x.pausa))}
-  <div class="warn">Esto anota lo que decidiste; no es una recomendación. Agregar o sacar pastillas puede cambiar el sangrado y la protección: hablalo antes con tu médico.${a.tipo !== 'combinada' ? ' Con tu tipo de pastilla, consultalo sí o sí.' : ''}</div></div>`;
+  <div class="warn">Esto anota lo que decidiste; no es una recomendación. Agregar o sacar pastillas puede cambiar el sangrado y la protección: hablalo antes con tu Rav y tu médico.${a.tipo !== 'combinada' ? ' Con tu tipo de pastilla, consultalo sí o sí.' : ''}</div></div>`;
 }
 
 function vAnti() {
@@ -303,7 +305,7 @@ function vAnti() {
   if (!a.inicio) return `<h1>Mis pastillas</h1><div class="card"><h3>¿Cuándo empezaste el blíster?</h3><div class="row"><button class="pri" data-a="empiezoHoy">Empecé hoy</button><button data-a="editAnti">Otra fecha</button></div></div>`;
   const { l, b, dia, abierto } = actual(), total = b.activos + b.pausa, hk = M.iso(t), tomada = a.tomas[hk] === true;
   const empezado = t >= b.inicio, titulo = !empezado ? `Empezás el ${fgc(b.inicio)}` : abierto ? `Día ${dia} de ${b.activos}` : `Descanso, día ${dia - b.activos} de ${b.pausa}`;
-  let out = `<h1>Mis pastillas</h1>
+  let out = `<h1>Mis pastillas</h1>${RAV_PASTILLAS}
   <div class="hero"><p class="sobre">${esc(a.nombre || 'Blíster actual')} · desde el ${fgc(b.inicio)}</p><h1>${titulo}</h1>
   ${empezado && abierto ? `<div class="row"><button class="${tomada ? 'borde' : 'claro'}" data-a="tomaHoy">${tomada ? '✓ Tomada hoy (deshacer)' : 'Tomé la de hoy · ' + esc(a.hora)}</button></div>` : ''}</div>
 
@@ -322,7 +324,7 @@ function fichaPastilla(d) {
   const op = (val, txt) => `<button class="${(v === true ? 'si' : v || '') === val ? 'on' : ''}" data-a="marcar" data-v="${d}|${val}">${txt}</button>`;
   hoja(`<h2 style="margin-top:4px">Pastilla ${n}</h2><p>${fg(d)} · ${n > b.activos ? 'descanso o placebo' : 'activa'}</p>
   ${d <= t ? `<div class="opciones">${op('si', 'La tomé')}${op('olv', 'Me la olvidé')}${op('', 'Sin marcar')}</div>` : '<p class="muted">Todavía no llegó ese día.</p>'}
-  ${abierto && d >= t && n !== b.activos ? `<div class="opciones"><button data-a="hastaAca" data-v="${n}">${n > b.activos ? `Agregar pastillas hasta este día (${n} activas)` : `Sacar pastillas: cortar acá (${n} activas)`}</button></div><small>Conversalo antes con tu médico.</small>` : ''}`);
+  ${abierto && d >= t && n !== b.activos ? `<div class="opciones"><button data-a="hastaAca" data-v="${n}">${n > b.activos ? `Agregar pastillas hasta este día (${n} activas)` : `Sacar pastillas: cortar acá (${n} activas)`}</button></div><small>Conversalo antes con tu Rav y tu médico.</small>` : ''}`);
 }
 
 function proximos() {
@@ -401,7 +403,7 @@ function resultadoPlan() {
     : `<h3>Así todavía se cruza con el viaje</h3>${mal.map(b => `<p>Sangrado el <b>${fg(b.sangrado)}</b> y mikve la noche del <b>${fg(b.sangrado + diaHefsek() + 6)}</b>.</p>`).join('')}`;
   return `<div class="modos">${modos.map(([v, t]) => `<button class="${plan_.modo === v ? 'on' : ''}" data-a="planModo" data-v="${v}">${t}</button>`).join('')}</div>${cuerpo}
   <div class="veredicto ${mal.length ? 'mal' : ''}">${veredicto}</div>
-  ${corto ? '<div class="warn"><b>Ojo:</b> frenar antes de las 21 activas puede bajar la protección anticonceptiva. No lo hagas sin el OK de tu médico.</div>' : ''}
+  ${corto ? '<div class="warn"><b>Ojo:</b> frenar antes de las 21 activas puede bajar la protección anticonceptiva. No lo hagas sin el OK de tu Rav y de tu médico.</div>' : ''}
   ${largo ? '<div class="warn"><b>Es una extensión larga:</b> no la hagas sin que tu médico la apruebe.</div>' : ''}
   ${sep.length ? `<div class="warn">Durante el viaje hay Onot calculadas desde tus períodos registrados, y las pastillas no las cambian: ${sep.map(e => `${e.es} (${fg(civil(e))})`).join(', ')}.</div>` : ''}
   ${hay ? '<button class="pri ancho" data-a="guardarPlan">Usar este plan</button>' : ''}
@@ -445,7 +447,7 @@ function analizarViaje(v) {
   ${resp('¿Cae alguna Oná?', sep.length, sep.length ? sep.map(e => `${e.es} ${fg(e.dia)} (${e.parte === 'dia' ? 'diurna' : 'nocturna'})`).join(' · ') : 'Ninguno de los calculados hoy. Si llega un nuevo período, cambian.')}
   ${resp('¿Coinciden los siete días limpios?', lim.length || limE, lim.length ? `Sí, según tu conteo registrado (${lim.length} días).` : limE ? 'Podrían coincidir, según el período estimado.' : 'No se prevé con los datos actuales.')}
   ${resp('¿Coincide la noche de mikve?', mik.length || mikE.length, mik.length ? `Según tu conteo: noche previa al ${fg(mik[0].dia)}.` : mikE.length ? `Podría, estimado alrededor del ${fg(mikE[0].mk)}. Conviene averiguar mikvaot en destino.` : 'No se prevé con los datos actuales.')}
-  ${[['haflaga','Onat HaFlagá'],['jodesh','Onat HaJodesh'],['beinonit','Onat Benonit']].map(([k, n]) => { const x = sep.filter(e => e.cat === k); return resp(`¿Cae ${n}?`, x.length, x.length ? x.map(e => fg(e.dia)).join(', ') : 'No'); }).join('')}
+  ${[['haflaga','Onat Haflagá'],['jodesh','Onat Hajodesh'],['beinonit','Onat Benonit']].map(([k, n]) => { const x = sep.filter(e => e.cat === k); return resp(`¿Cae ${n}?`, x.length, x.length ? x.map(e => fg(e.dia)).join(', ') : 'No'); }).join('')}
   <p><small>Fechas y horarios calculados para ${esc(S.perfil.ciudad)}; se actualizan solos cuando cambia la ubicación del teléfono.</small></p>
   ${simActiva() && S.anti.plan ? '<p><span class="tag sim">Incluye tu escenario con pastillas, marcado aparte</span></p>' : ''}
   <div style="margin-top:10px">${rejilla(a - off, total, eventos(a - off, a - off + total), d => d < a || d > b)}</div>${leyenda()}
@@ -486,12 +488,12 @@ function vAjustes() {
   ${s('minDias', 'Referencia para Hefsek Tahará', [[4, 'A partir del cuarto día'], [5, 'A partir del quinto día']], C.minDias)}
   <p><small>Onat Benonit: día 30, en la misma oná.</small></p>${k('orZarua', 'Sumar Or Zarúa (oná anterior)', C.orZarua)}
   <details><summary>Opciones para consultar con el Rav</summary><p><small>Ejemplo: te vino el 30 de Kislev y el mes siguiente solo tiene 29 días. ¿Qué fecha anotar? Si no sabés, no cambies nada.</small></p>
-  ${s('dia30', 'HaJodesh si el mes siguiente no tiene día 30', [['consultar', 'No calcular'], ['29', 'Anotar el 29'], ['1', 'Anotar el 1 posterior']], C.dia30)}
-  ${s('haflaga', 'Cómputo de HaFlagá', [['dias', 'Que la calcule la app (cuenta los dos días de inicio)'], ['manual', 'Mi Rav cuenta distinto: cargo la fecha yo']], C.haflaga)}<p><small>Haflagá: si entre un inicio y otro hubo 28 días contando ambos, la app marca el día 28 desde el último.</small></p></details>
+  ${s('dia30', 'Hajodesh si el mes siguiente no tiene día 30', [['consultar', 'No calcular'], ['29', 'Anotar el 29'], ['1', 'Anotar el 1 posterior']], C.dia30)}
+  ${s('haflaga', 'Cómputo de Haflagá', [['dias', 'Que la calcule la app (cuenta los dos días de inicio)'], ['manual', 'Mi Rav cuenta distinto: cargo la fecha yo']], C.haflaga)}<p><small>Haflagá: si entre un inicio y otro hubo 28 días contando ambos, la app marca el día 28 desde el último.</small></p></details>
   ${k('bedikaVeset', 'Anotar bediká en las fechas de separación', C.bedikaVeset)}${i('tzeitGrados', 'Salida de las estrellas (grados bajo el horizonte)', C.tzeitGrados, 'number" step="0.1" min="5" max="18')}
   <p style="margin-top:12px"><button class="pri">Guardar configuración</button></p></form>
 
-  <form class="card" data-f="recs"><h3>Recordatorios</h3><p class="muted">Aparecen en la pantalla de inicio. Si dejás la hora vacía, salen 30 minutos antes de la Shkiá.</p>
+  <form class="card" data-f="recs"><h3>Recordatorios</h3><p class="muted">Aparecen en la pantalla de inicio. Si dejás la hora vacía, salen 30 minutos antes de la Shekiá.</p>
   ${RECS.filter(([id]) => id !== 'pastilla' || S.perfil.anticonc).map(([id, t, h]) => `<div class="row" style="margin-top:8px;flex-wrap:nowrap"><label class="chk" style="flex:1;margin:0;min-width:0;flex-wrap:wrap;gap:0 6px"><input type="checkbox" name="on_${id}" ${S.recordatorios[id].on ? 'checked' : ''} ${''}>${t} ${he(h)}</label><input style="width:110px;flex:none" type="time" name="h_${id}" value="${S.recordatorios[id].hora}" ></div>`).join('')}<p style="margin-top:12px"><button class="pri">Guardar recordatorios</button></p></form>
 
   ${cuadroAvisos()}
@@ -661,16 +663,18 @@ function calcOna(d) {
   return { parte: d.parte, dia: M.rd(d.inicio) + (d.parte === 'noche' && d.hora >= M.zmanim(d.inicio, S.perfil.ciudad).netz ? 1 : 0) };
 }
 function formHefsek() {
-  const p = periodoFicha(), x = purifDe(p.id) || { fecha: M.iso(Math.max(Math.min(hoy(), p.dia + 20), p.dia + S.criterios.minDias - 1)), hora: '17:30', resultado: 'limpio', notas: '' };
+  const p = periodoFicha(), nuevaF = M.iso(Math.max(Math.min(hoy(), p.dia + 20), p.dia + S.criterios.minDias - 1)), x = purifDe(p.id) || { fecha: nuevaF, hora: antesShkia(M.rd(nuevaF)), resultado: 'limpio', notas: '' };
   const d4 = M.iso(p.dia + 3), d5 = M.iso(p.dia + 4);
   hoja(form('Hefsek Tahará — ' + he('הפסק טהרה'), lista('dia', '¿Cuándo lo realizaste?', [['otra', 'Otra fecha (la indico abajo)'], [d4, `Cuarto día (${fg(p.dia + 3)})`], [d5, `Quinto día (${fg(p.dia + 4)})`]], [d4, d5].includes(x.fecha) ? x.fecha : 'otra') +
-    campo('fecha', 'Fecha', x.fecha) + campo('hora', 'Hora', x.hora, 'time') + '<div class="warn">Se hace a partir del día ' + S.criterios.minDias + '. Recordá el Moj Dajuk.</div><label class="chk"><input type="checkbox" name="moj" ' + (x.moj ? 'checked' : '') + '>Coloqué el Moj Dajuk</label>' + lista('resultado', 'Resultado', [['limpio', 'Limpio'], ['duda', 'Con duda — a consultar'], ['no', 'No limpio']], x.resultado) + area('notas', 'Notas', x.notas)), d => {
+    campo('fecha', 'Fecha', x.fecha) + campo('hora', 'Hora', x.hora, 'time') + '<small id="shk"></small><div class="warn">Se hace a partir del día ' + S.criterios.minDias + '. Recordá el Moj Dajuk.</div><label class="chk"><input type="checkbox" name="moj" ' + (x.moj ? 'checked' : '') + '>Coloqué el Moj Dajuk</label>' + lista('resultado', 'Resultado', [['limpio', 'Limpio'], ['duda', 'Con duda — a consultar'], ['no', 'No limpio']], x.resultado) + area('notas', 'Notas', x.notas)), d => {
     if (d.fecha > hoyCivil()) return 'El Hefsek se registra una vez realizado.';
     if (M.rd(d.fecha) < p.dia) return 'La fecha es anterior al inicio del período.';
     const prev = purifDe(p.id), igual = prev && prev.fecha === d.fecha;
     S.purif = S.purif.filter(h => h.periodoId !== p.id).concat({ id: prev?.id || uid(), periodoId: p.id, fecha: d.fecha, hora: d.hora, resultado: d.resultado, notas: d.notas, moj: !!d.moj, bedikot: igual ? prev.bedikot : {}, mikveHecha: igual ? prev.mikveHecha : false });
   });
-  const s = $('#modal select[name=dia]'); s.onchange = () => { if (s.value !== 'otra') $('#modal input[name=fecha]').value = s.value; };
+  const s = $('#modal select[name=dia]'); const f = $('#modal input[name=fecha]'), h = $('#modal input[name=hora]'); let tocada = !!purifDe(p.id);
+  const ajustarHora = () => { if (!f.value) return; const n = M.rd(f.value); if (!tocada) h.value = antesShkia(n); $('#shk').textContent = `Shekiá ese día: ${M.zmanim(f.value, S.perfil.ciudad).shkia}. Se sugiere media hora antes (${antesShkia(n)}); poné la hora en que lo hiciste.`; };
+  h.oninput = () => { tocada = true; }; f.onchange = ajustarHora; s.onchange = () => { if (s.value !== 'otra') { f.value = s.value; ajustarHora(); } }; ajustarHora();
 }
 function fichaDia(d) {
   sel = d; const ev = eventos(d, d), z = M.zmanim(M.iso(d), S.perfil.ciudad), za = M.zmanim(M.iso(d - 1), S.perfil.ciudad);
@@ -711,7 +715,7 @@ const A = {
   borrarPeriodo: id => confirmar('¿Eliminar este período y su conteo?', () => { fichaId = null; S.periodos = S.periodos.filter(p => p.id !== id); S.purif = S.purif.filter(h => h.periodoId !== id); }),
   hefsek: formHefsek,
   abrirFicha: () => { fichaId = null; A.ir('ficha'); }, ficha: id => { fichaId = id; A.ir('ficha'); }, pasar: v => { const l = periodos(); fichaId = l[l.findIndex(x => x.id === periodoFicha().id) + +v].id; pintar(); },
-  manualHaflaga: () => { const p = periodoFicha(); hoja(form('Onat HaFlagá', campo('haflagaManual', 'Fecha que te corresponde', p.haflagaManual, 'date', false)), d => { p.haflagaManual = d.haflagaManual; }); },
+  manualHaflaga: () => { const p = periodoFicha(); hoja(form('Onat Haflagá', campo('haflagaManual', 'Fecha que te corresponde', p.haflagaManual, 'date', false)), d => { p.haflagaManual = d.haflagaManual; }); },
   editAnti: () => { const a = S.anti; hoja(form('Mi blíster', campo('nombre', 'Nombre de las pastillas', a.nombre, 'text', false) + lista('tipo', 'Tipo', [['combinada', 'Combinada (estrógeno y progestágeno)'], ['progestina', 'Solo progestágeno'], ['otro', 'Otro / no sé']], a.tipo) + campo('activos', 'Comprimidos activos', a.activos, 'number') + campo('pausa', 'Placebo o días de descanso', a.pausa, 'number') + campo('inicio', 'Fecha de inicio del blíster', a.inicio || hoyCivil()) + campo('hora', 'Hora de toma', a.hora, 'time') + campo('desfase', 'Sangrado: cuántos días después de la última activa (según tu experiencia)', a.desfase, 'number')), d => {
     if (+d.activos < 1 || +d.activos > 120 || +d.pausa < 0 || +d.pausa > 14 || +d.desfase < 1 || +d.desfase > 10) return 'Revisá los números ingresados.'; Object.assign(a, d, { plan: null, elegido: true, ajustes: d.inicio === a.inicio && d.activos == a.activos ? a.ajustes : {}, deshacer: null }); plan_ = null; }); },
   toma: k => { const v = S.anti.tomas[k]; if (!v) S.anti.tomas[k] = true; else if (v === true) S.anti.tomas[k] = 'olv'; else delete S.anti.tomas[k]; guardar(); pintar(); },

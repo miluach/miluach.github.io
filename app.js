@@ -513,7 +513,7 @@ function cuadroBio() {
   if (!bioPosible) return '<p class="muted">Face ID no está disponible acá. Funciona con la app en su propia dirección; dentro del visor de Claude está bloqueado.</p>';
   return '<button class="pri" data-a="bioActivar">Activar Face ID</button>';
 }
-/* Mikvaot que no son de Jabad, con dirección publicada. [nombre, comunidad, dirección, localidad, teléfono] */
+/* Mikvaot con dirección publicada; las de Jabad van aparte y con aviso. [nombre, comunidad, dirección, localidad, teléfono] */
 const MIKVAOT = [
   ['Ciudad de Buenos Aires', [
     ['Yeshurún', 'Comunidad sefaradí', 'J. M. Gutiérrez 3976', 'Palermo', '011 4804-7577'],
@@ -525,9 +525,32 @@ const MIKVAOT = [
   ['Interior', [
     ['Schebet Ahim', 'Comunidad sefaradí', 'Dorrego 1160', 'Rosario', '0341 448-9175'],
     ['Birkhot Shamaim', 'Comunidad sin confirmar', '9 de Julio 625', 'San Miguel de Tucumán', '']]]];
+const MIKVAOT_JABAD = [
+  ['Ciudad de Buenos Aires', [
+    ['Mei Tzipora', 'Tucumán 2926', 'Once', '011 2277-0770'],
+    ['Ein Shoshana', 'Ecuador 741', 'Once', '011 4963-8780'],
+    ['Jabad Central', 'Agüero 1164', 'Barrio Norte', '011 4963-1221'],
+    ['Mei Menajem', 'Malabia 2180', 'Palermo', '011 4833-7316'],
+    ['Naomi Sara', 'Billinghurst 664', 'Almagro', ''],
+    ['Lela', 'Amenábar 2972', 'Núñez', ''],
+    ['Maaian Jana', 'Helguera 2333', 'Villa del Parque', '011 4504-1908'],
+    ['Jabad Flores', 'Argerich 925', 'Flores', '011 4612-5652']]],
+  ['Gran Buenos Aires', [
+    ['Mei Menajem Zona Oeste', 'Casullo 180', 'Morón', '011 4627-3563']]],
+  ['Interior', [
+    ['La Plata', 'Calle 16 N° 732', 'La Plata', ''],
+    ['Mar del Plata (enero y febrero)', 'Arenales 3124', 'Mar del Plata', '0223 495-5948'],
+    ['Miramar (enero y febrero)', 'Calle 27 entre 14 y 16', 'Miramar', '02291 43-1820'],
+    ['Llao Llao', 'Av. Bustillo km 25,5', 'San Carlos de Bariloche', ''],
+    ['Rosario', 'Mendoza 1568', 'Rosario', '0341 426-0208'],
+    ['Córdoba', 'Sucre 1380', 'Córdoba', '0351 471-0223'],
+    ['Tucumán', 'Lamadrid 623', 'San Miguel de Tucumán', '0381 424-8892'],
+    ['Bahía Blanca', 'España 42', 'Bahía Blanca', '0291 453-6582']]]];
+const AVISO_JABAD = 'Si sos sefaradí, antes de sumergirte en una mikve de Jabad consultá con tu Rav si podés.';
 function vMikvaot() {
   const tel = t => 'tel:+54' + t.replace(/\D/g, '').slice(1);
-  return `<h1>Mikvaot</h1><div class="warn"><b>Llamá antes de ir</b> para confirmar horario, turno y que siga funcionando. Preguntale a tu Rav cuál te corresponde.</div>` + MIKVAOT.map(([zona, l]) => `<h3>${zona}</h3>` + l.map(([n, c, d, loc, t]) => `<div class="card mikve"><h3>${n}</h3><p class="muted">${c}</p><p>${d}, ${loc}</p><p>${t ? `<a href="${tel(t)}">Llamar ${t}</a> · ` : ''}<a href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(d + ', ' + loc + ', Argentina')}" target="_blank" rel="noopener">Cómo llegar</a></p></div>`).join('')).join('') + '<p class="muted">No se incluyen las de Jabad. ¿Falta alguna o hay un dato viejo? Avisale a tu Rav para que la agreguemos.</p>';
+  const tarjeta = (n, c, d, loc, t) => `<div class="card mikve"><h3>${n}</h3><p class="muted">${c}</p><p>${d}, ${loc}</p><p>${t ? `<a href="${tel(t)}">Llamar ${t}</a> · ` : ''}<a href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(d + ', ' + loc + ', Argentina')}" target="_blank" rel="noopener">Cómo llegar</a></p></div>`;
+  return `<h1>Mikvaot</h1><div class="warn"><b>Llamá antes de ir</b> para confirmar horario, turno y que siga funcionando. Preguntale a tu Rav cuál te corresponde.</div><div class="warn"><b>${AVISO_JABAD}</b> Están al final de la lista.</div>` + MIKVAOT.map(([zona, l]) => `<h3>${zona}</h3>` + l.map(([n, c, d, loc, t]) => tarjeta(n, c, d, loc, t)).join('')).join('') + `<h2>Mikvaot de Jabad</h2><div class="warn"><b>${AVISO_JABAD}</b></div>` + MIKVAOT_JABAD.map(([zona, l]) => `<h3>${zona}</h3>` + l.map(([n, d, loc, t]) => tarjeta(n, 'Jabad · sefaradim: consultar con el Rav', d, loc, t)).join('')).join('') + '<p class="muted">¿Falta alguna o hay un dato viejo? Avisale a tu Rav para que la agreguemos.</p>';
 }
 /* Resumen para el Rav. Se arma solo con lo marcado; el registro personal (relaciones) no se lee nunca acá. */
 function textoRav(o) {

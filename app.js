@@ -36,7 +36,7 @@ function datosDemo() {
 }
 /* Deshacer: guarda el estado anterior a cada cambio (la ubicación automática no cuenta). */
 let pasos = [], ultimaFoto = '', vistas = [];
-const sinGps = j => { const o = JSON.parse(j); delete o.perfil.gps; delete o.perfil.ciudad; return JSON.stringify(o); };
+const sinGps = j => { const o = JSON.parse(j); delete o.push; delete o.preguntado; delete o.perfil.gps; delete o.perfil.ciudad; return JSON.stringify(o); };
 function guardar() { const j = JSON.stringify(S); if (ultimaFoto && sinGps(j) !== sinGps(ultimaFoto)) { pasos.push(ultimaFoto); if (pasos.length > 20) pasos.shift(); } ultimaFoto = j; Almacen.guardar(S); sincronizarAvisos(); }
 
 /* ---------- derivados ---------- */
@@ -545,6 +545,17 @@ function formRav() {
 }
 /* ---------- notificaciones propias ---------- */
 const AVISOS = 'https://luach-avisos.lionelselem.workers.dev';
+const CLAVE_AVISOS = 'BA1HvltQ6hwbDcMARe_s1P_bcmRNNxLgfmfY-n3d7ioriuZY6-pSl7kazTrAECxKjC7eHdAODEYwM190I3H0EI4'; // clave pública del servidor de avisos
+const avisosActivos = () => !demo && !!S.push && hayPush() && Notification.permission === 'granted';
+const CAMPANA = 'M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15zM10 21h4';
+const campana = () => `<button class="campana ${avisosActivos() ? 'on' : ''}" data-a="campana" aria-pressed="${avisosActivos()}" aria-label="Notificaciones ${avisosActivos() ? 'activadas' : 'desactivadas'}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${CAMPANA}"/>${avisosActivos() ? '' : '<path d="M3 3l18 18"/>'}</svg></button>`;
+/* Se pregunta una sola vez, al entrar por primera vez, cuando no hay otra ventana abierta. */
+function preguntarAvisos() {
+  if (demo || !S || S.preguntado || S.push || $('#modal').innerHTML || !hayPush() || Notification.permission === 'denied') return;
+  S.preguntado = true; guardar();
+  hoja('<h2>¿Querés recibir recordatorios?</h2><p>Te avisamos de la bediká, las Onot y la mikve. El aviso dice solo "Tenés un recordatorio".</p><p class="muted">Podés cambiarlo cuando quieras con la campanita de arriba.</p><div class="row"><button class="pri" data-a="pushActivar">Activar</button><button data-a="cerrar">Ahora no</button></div><p class="rav-nota">Ante cualquier duda, consultá siempre con tu Rav.</p>');
+}
+new MutationObserver(() => { if (!$('#modal').innerHTML) setTimeout(preguntarAvisos, 400); }).observe(document.getElementById('modal'), { childList: true });
 const hayPush = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
 const suscripcion = async () => (await (await navigator.serviceWorker.ready).pushManager.getSubscription());
 const llamar = (ruta, datos) => fetch(AVISOS + ruta, { method: 'POST', body: JSON.stringify(datos) }).then(r => r.json());
@@ -585,7 +596,7 @@ function mostrarCodigo(c, despues) {
 }
 function pintar() {
   document.body.classList.toggle('con-he', !!S.perfil.mostrarHe);
-  $('#app').innerHTML = `<header><div class="row nowrap">${vista !== 'inicio' ? '<button data-a="volver" aria-label="Volver">‹ Volver</button>' : ''}<div class="brand">Luach</div></div>${pasos.length ? '<button data-a="deshacer">↩ Deshacer</button>' : ''}${demo ? '<button data-a="ir" data-v="ajustes"><small>Demo</small></button>' : '<button data-a="bloquear">🔒 Bloquear</button>'}</header><nav>${NAV.map(([k, i, t]) => `<button class="${vista === k || (k === 'mas' && enMas(vista)) ? 'on' : ''}" data-a="ir" data-v="${k}"><b>${i}</b>${t}</button>`).join('')}</nav><main>${VISTAS[vista]()}</main>`;
+  $('#app').innerHTML = `<header><div class="row nowrap">${vista !== 'inicio' ? '<button data-a="volver" aria-label="Volver">‹ Volver</button>' : ''}<div class="brand">Luach</div></div>${pasos.length ? '<button data-a="deshacer" aria-label="Deshacer">↩ Deshacer</button>' : ''}<div class="row nowrap">${campana()}${demo ? '<button data-a="ir" data-v="ajustes"><small>Demo</small></button>' : '<button data-a="bloquear" aria-label="Bloquear">🔒</button>'}</div></header><nav>${NAV.map(([k, i, t]) => `<button class="${vista === k || (k === 'mas' && enMas(vista)) ? 'on' : ''}" data-a="ir" data-v="${k}"><b>${i}</b>${t}</button>`).join('')}</nav><main>${VISTAS[vista]()}<p class="rav-nota">Ante cualquier duda, consultá siempre con tu Rav.</p></main>`;
 }
 
 /* ---------- hojas y formularios ---------- */
@@ -713,19 +724,25 @@ const A = {
   nuevoCodigo: () => hoja(form('Código de recuperación', campo('p', 'Confirmá tu contraseña', '', 'password')), async d => { try { const c = await Almacen.nuevoCodigo(d.p); setTimeout(() => mostrarCodigo(c), 0); } catch (e) { return 'Contraseña incorrecta.'; } }),
   ofrecerBio: () => hoja('<h2>¿Querés entrar con Face ID?</h2><p>Es más rápido. La contraseña queda como respaldo.</p><div class="row"><button class="pri" data-a="bioActivar">Activar</button><button data-a="cerrar">Ahora no</button></div>'),
   volver: () => { cerrar(); if (vista === 'registro') privado = false; vista = vistas.pop() || 'inicio'; pintar(); scrollTo(0, 0); },
-  deshacer: () => { if (!pasos.length) return; cerrar(); S = JSON.parse(pasos.pop()); ultimaFoto = JSON.stringify(S); Almacen.guardar(S); plan_ = null; fichaId = null; registrarGPS(); pintar(); },
+  deshacer: () => { if (!pasos.length) return; cerrar(); const { push, preguntado } = S; S = Object.assign(JSON.parse(pasos.pop()), { push, preguntado }); ultimaFoto = JSON.stringify(S); Almacen.guardar(S); plan_ = null; fichaId = null; registrarGPS(); pintar(); },
   rav: formRav,
+  campana: () => {
+    if (demo) return hoja('<p>Las notificaciones se activan desde tu cuenta, no en la demostración.</p>');
+    if (!hayPush()) return hoja('<p>Para activarlas, instalá la app en la pantalla de inicio y abrila desde el ícono (en iPhone, iOS 16.4 o más nuevo).</p>');
+    if (!avisosActivos()) return A.pushActivar();
+    hoja('<h2>Notificaciones activadas</h2><div class="row"><button class="pri" data-a="pushQuitar">Desactivar</button><button data-a="pushProbar">Enviar una de prueba</button></div>');
+  },
   pushActivar: async () => {
+    cerrar();
     try {
       if (await Notification.requestPermission() !== 'granted') return hoja('<p>No diste permiso. Podés activarlo en los ajustes del celular, en las notificaciones de Luach.</p>');
-      const { clave } = await (await fetch(AVISOS + '/clave')).json();
       const reg = await navigator.serviceWorker.ready;
-      await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: Uint8Array.from(atob(clave.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0)) });
-      S.push = true; guardar(); pintar(); hoja('<h2>Listo</h2><p>Las notificaciones quedaron activadas.</p><button class="pri" data-a="pushProbar">Enviar una de prueba</button>');
+      await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: Uint8Array.from(atob(CLAVE_AVISOS.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0)) });
+      S.push = true; S.preguntado = true; guardar(); pintar(); hoja('<h2>Listo</h2><p>Las notificaciones quedaron activadas.</p><button class="pri" data-a="pushProbar">Enviar una de prueba</button>');
     } catch (e) { hoja('<p>No se pudieron activar. Revisá la conexión y probá de nuevo.</p>'); }
   },
   pushProbar: async () => { try { const x = await suscripcion(), r = await llamar('/probar', { sub: x.endpoint }); hoja(r.ok ? '<p>Enviada. Te tiene que llegar en unos segundos.</p>' : '<p>No se pudo enviar. Desactivá y volvé a activar las notificaciones.</p>'); } catch (e) { hoja('<p>No se pudo enviar. Revisá la conexión.</p>'); } },
-  pushQuitar: async () => { S.push = false; guardar(); await quitarAvisos(); pintar(); },
+  pushQuitar: async () => { cerrar(); S.push = false; guardar(); pintar(); await quitarAvisos(); },
   periodoEn: f => { cerrar(); formPeriodo(undefined, f); },
   bloquear: () => { Almacen.cerrar(); pantallaClave(); },
   resetDemo: () => { Almacen.borrarDemo(); datosDemo(); guardar(); pintar(); },
@@ -769,16 +786,17 @@ function ubicar(avisar) {
     S.perfil.gps = { lat: pos.coords.latitude, lng: pos.coords.longitude, tz }; registrarGPS(); S.perfil.ciudad = 'Mi ubicación'; ubicEstado = 'gps'; guardar(); pintar();
   }, porZona, { timeout: 8000, maximumAge: 600000 });
 }
-function iniciarUI() { setTimeout(sincronizarAvisos, 200); const n = nuevoEstado(); S.anti = { ...n.anti, ...S.anti }; if ((S.v || 1) < 3) { S.perfil.mostrarHe = false; S.perfil.ubicAuto = true; S.anti.elegido = !!S.perfil.anticonc; S.v = 3; } registrarGPS(); for (const k of Object.keys(S.anti.ajustes || {})) if (k.includes('-')) { const n = Math.max(0, Math.round((M.rd(k) - M.rd(S.anti.inicio)) / (+S.anti.activos + +S.anti.pausa))); S.anti.ajustes[n] = S.anti.ajustes[k]; delete S.anti.ajustes[k]; } bSel = null; setTimeout(() => ubicar(false), 50); S.criterios = { ...n.criterios, ...S.criterios }; Object.assign(S.criterios, { beinonit: '30', beinonit24: false }); if (+S.criterios.minDias < 4) S.criterios.minDias = 4;
+function iniciarUI() { setTimeout(sincronizarAvisos, 200); setTimeout(preguntarAvisos, 900); const n = nuevoEstado(); S.anti = { ...n.anti, ...S.anti }; if ((S.v || 1) < 3) { S.perfil.mostrarHe = false; S.perfil.ubicAuto = true; S.anti.elegido = !!S.perfil.anticonc; S.v = 3; } registrarGPS(); for (const k of Object.keys(S.anti.ajustes || {})) if (k.includes('-')) { const n = Math.max(0, Math.round((M.rd(k) - M.rd(S.anti.inicio)) / (+S.anti.activos + +S.anti.pausa))); S.anti.ajustes[n] = S.anti.ajustes[k]; delete S.anti.ajustes[k]; } bSel = null; setTimeout(() => ubicar(false), 50); S.criterios = { ...n.criterios, ...S.criterios }; Object.assign(S.criterios, { beinonit: '30', beinonit24: false }); if (+S.criterios.minDias < 4) S.criterios.minDias = 4;
   for (const [id] of RECS) S.recordatorios[id] ||= { on: true, hora: '' }; delete S.recordatorios.estimado; for (const x of Object.values(S.recordatorios)) if (x.hora === '18:00') x.hora = '';
   pasos = []; vistas = []; ultimaFoto = JSON.stringify(S); fichaId = null; plan_ = null; cur = hoyCivil().slice(0, 7); sel = hoy(); privado = false; pintar(); }
 /* Botón "atrás" del celular: cierra lo abierto o vuelve a la pantalla anterior. */
 window.addEventListener('popstate', () => { if ($('#modal').innerHTML) return cerrar(); if (S && vistas.length) A.volver(); });
 document.addEventListener('change', e => { if (!['seguimiento', 'regularTipo'].includes(e.target.name)) return; const f = e.target.form; $('#solo-regular').hidden = f.seguimiento.value !== 'regular'; $('#por-intervalo').hidden = f.regularTipo.value !== 'intervalo'; $('#por-mes').hidden = f.regularTipo.value !== 'mes'; });
+const logo = () => `<img class="logo" src="icon-192.png" alt=""><div class="brand grande">Luach</div>`;
 function pantallaClave() {
   S = null; cerrar();
   const bio = bioPosible && Almacen.bioActiva();
-  $('#app').innerHTML = `<div class="card hero" style="max-width:380px;margin:12vh auto;text-align:center"><div class="brand">Luach</div><p>Tu agenda está protegida.</p>
+  $('#app').innerHTML = `<div class="card hero" style="max-width:380px;margin:6vh auto;text-align:center">${logo()}<p>Tu agenda está protegida.</p>
   ${bio ? '<p style="margin:18px 0"><button class="claro" id="conBio">Entrar con Face ID</button></p><p><small>o con tu contraseña</small></p>' : ''}
   <form id="clave"><label>Contraseña<input type="password" name="p" required></label><p class="err"></p><button class="${bio ? 'borde' : 'claro'}">Ingresar</button></form>${Almacen.hayCodigo() ? '<p><button class="borde" id="olvide" style="margin-top:12px">Olvidé mi contraseña</button></p>' : ''}<p><button class="borde" id="verDemo" style="margin-top:12px">Ver la demostración</button></p></div>`;
   const entrar = st => { S = st; demo = false; vista = 'inicio'; iniciarUI(); };
@@ -793,10 +811,11 @@ function pantallaBienvenida() {
   S = null; cerrar();
   const puesta = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
   const ios = /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-  $('#app').innerHTML = `<div class="card hero" style="max-width:420px;margin:6vh auto 12px;text-align:center"><div class="brand">Luach</div><p>Tu ficha, privada, en tu celular.</p>
-  <div class="row" style="flex-direction:column;align-items:stretch"><button class="claro" data-a="crearCuenta">Crear mi cuenta</button><button class="borde" id="verDemo">Ver la demostración</button><button class="borde" data-a="restaurar">Restaurar un respaldo</button></div></div>
+  $('#app').innerHTML = `<div class="portada">${logo()}<p class="lema">Tu calendario de pureza familiar,<br>privado y en tu celular.</p>
+  <ul>${[['Tus fechas calculadas','Onot, Hefsek, siete días limpios y mikve'],['Recordatorios discretos','El aviso no muestra nada personal'],['Solo vos entrás','Con contraseña o Face ID']].map(([t, d]) => `<li><i></i><div><b>${t}</b><small>${d}</small></div></li>`).join('')}</ul>
+  <button class="pri ancho" data-a="crearCuenta">Crear mi cuenta</button><button class="ancho" id="verDemo">Ver la demostración</button><button class="link" data-a="restaurar">Restaurar un respaldo</button></div>
   ${puesta ? '' : `<div class="card" style="max-width:420px;margin:0 auto 12px"><h3>Primero instalala</h3><p>${ios ? 'En <b>Safari</b> tocá <b>Compartir</b> y después <b>Agregar a inicio</b>.' : 'En <b>Chrome</b> abrí el menú <b>⋮</b> y tocá <b>Instalar app</b>.'} Abrila desde el ícono y recién ahí creá tu cuenta.</p>${window.instalarPendiente ? '<button class="pri ancho" id="instalar">Instalar</button>' : ''}</div>`}
-  <div class="card" style="max-width:420px;margin:0 auto"><small>Lo que cargás no sale de este celular (si activás las notificaciones, se envían solo los horarios de aviso). La app organiza y calcula: no decide halajá ni da indicaciones médicas. Los cálculos todavía no fueron revisados por un Rav.</small></div>`;
+  <div class="card" style="max-width:420px;margin:0 auto"><small>Lo que cargás no sale de este celular (si activás las notificaciones, se envían solo los horarios de aviso). La app organiza y calcula: no decide halajá ni da indicaciones médicas. <b>Ante cualquier duda, consultá siempre con tu Rav.</b> Los cálculos todavía no fueron revisados por un Rav.</small></div>`;
   $('#verDemo').onclick = abrirDemo;
   const b = $('#instalar'); if (b) b.onclick = () => window.instalarPendiente.prompt();
 }

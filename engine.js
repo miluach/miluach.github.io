@@ -24,8 +24,8 @@
 
   /* Los perfiles son PUNTOS DE PARTIDA editables, no dictámenes. */
   const CRITERIOS_BASE = {
-    perfil: 'ashkenazi',
-    minDias: 5,          // día mínimo para Hefsek Tahará
+    perfil: 'sefaradi',
+    minDias: 4,          // día mínimo para Hefsek Tahará
     beinonit: '30',      // '30' | '31' | '30y31'
     beinonit24: false,
     orZarua: false,
@@ -41,10 +41,9 @@
     validadoFecha: ''
   };
   const PERFILES = {
-    ashkenazi: { nombre: 'Ashkenazí', cambios: { minDias: 5 } },
     sefaradi: { nombre: 'Sefaradí', cambios: { minDias: 4 } },
-    jabad: { nombre: 'Jabad', cambios: { minDias: 5, haflaga: 'manual' } },
-    personal: { nombre: 'Personalizado (según mi Rav / asesora)', cambios: {} }
+    ashkenazi: { nombre: 'Ashkenazí', cambios: { minDias: 5 } },
+    jabad: { nombre: 'Jabad', cambios: { minDias: 5, haflaga: 'manual' } }
   };
 
   const pad = n => String(n).padStart(2, '0');

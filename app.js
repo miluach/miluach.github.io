@@ -551,7 +551,7 @@ const CAMPANA = 'M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15zM10 21h4';
 const campana = () => `<button class="campana ${avisosActivos() ? 'on' : ''}" data-a="campana" aria-pressed="${avisosActivos()}" aria-label="Notificaciones ${avisosActivos() ? 'activadas' : 'desactivadas'}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${CAMPANA}"/>${avisosActivos() ? '' : '<path d="M3 3l18 18"/>'}</svg></button>`;
 /* Se pregunta una sola vez, al entrar por primera vez, cuando no hay otra ventana abierta. */
 function preguntarAvisos() {
-  if (demo || !S || S.preguntado || S.push || $('#modal').innerHTML || !hayPush() || Notification.permission === 'denied') return;
+  if (demo || !S || !S.bienvenida || S.preguntado || S.push || $('#modal').innerHTML || !hayPush() || Notification.permission === 'denied') return;
   S.preguntado = true; guardar();
   hoja('<h2>¿Querés recibir recordatorios?</h2><p>Te avisamos de la bediká, las Onot y la mikve. El aviso dice solo "Tenés un recordatorio".</p><p class="muted">Podés cambiarlo cuando quieras con la campanita de arriba.</p><div class="row"><button class="pri" data-a="pushActivar">Activar</button><button data-a="cerrar">Ahora no</button></div><p class="rav-nota">Ante cualquier duda, consultá siempre con tu Rav.</p>');
 }
@@ -594,8 +594,35 @@ function cuadroAvisos() {
 function mostrarCodigo(c, despues) {
   hoja(`<h2>Tu código de recuperación</h2><p>Anotalo en un lugar seguro. Sirve si olvidás la contraseña, y no lo volvemos a mostrar.</p><p style="font:700 22px monospace;text-align:center;margin:16px 0">${c}</p><button class="pri ancho" data-a="${despues ? 'ofrecerBio' : 'cerrar'}">Ya lo anoté</button>`);
 }
+/* Bienvenida: pocas preguntas, una sola vez, solo lo que cambia los cálculos o lo que se ve. */
+let paso = 0, resp = null;
+const falta = () => !demo && !!S && !S.bienvenida;
+function vBienvenida() {
+  resp ||= { perfil: 'sefaradi', seguimiento: 'irregular', regularTipo: 'intervalo', regularDias: S.criterios.regularDias, regularDiaMes: S.criterios.regularDiaMes, pastillas: S.anti.elegido ? (S.perfil.anticonc ? 'si' : 'no') : 'no', ciudad: null };
+  const op = (k, v, t, d = '') => `<button class="eleccion ${resp[k] === v ? 'on' : ''}" data-a="elegir" data-v="${k}|${v}" aria-pressed="${resp[k] === v}"><b>${t}</b>${d ? `<small>${d}</small>` : ''}</button>`;
+  const num = (k, t, max) => `<label>${t}<input type="number" min="1" max="${max}" data-resp="${k}" value="${esc(resp[k])}"></label>`;
+  const pasos_ = [
+    ['¿Cuál es tu comunidad?', 'Cambia algunos valores, como el día del Hefsek.', op('perfil', 'sefaradi', 'Sefaradí', 'Hefsek a partir del día 4') + op('perfil', 'ashkenazi', 'Ashkenazí', 'Hefsek a partir del día 5') + op('perfil', 'jabad', 'Jabad', 'Hefsek a partir del día 5')],
+    ['¿Sos regular o irregular?', 'Regular es cuando tu Rav ya te confirmó un patrón fijo.', op('seguimiento', 'irregular', 'Irregular o no sé') + op('seguimiento', 'regular', 'Regular') + (resp.seguimiento === 'regular' ? op('regularTipo', 'intervalo', 'Cada cierta cantidad de días') + op('regularTipo', 'mes', 'El mismo día del mes hebreo') + (resp.regularTipo === 'mes' ? num('regularDiaMes', 'Día del mes hebreo', 30) : num('regularDias', 'Cada cuántos días (contando el de inicio)', 90)) : '')],
+    ['¿Tomás pastillas anticonceptivas?', 'Así la app muestra o esconde esas opciones.', op('pastillas', 'no', 'No') + op('pastillas', 'si', 'Sí')],
+    ['¿En qué ciudad estás?', 'Se usa para los horarios de la puesta del sol.', `<label>Ciudad<select data-resp="ciudad">${opts(Object.entries(M.CIUDADES).map(([n, c]) => [n, `${n}, ${c[3]}`]), resp.ciudad || S.perfil.ciudad)}</select></label><small>Si no la cambiás, la app usa la ubicación de tu teléfono.</small>`]
+  ];
+  const [titulo, sub, cuerpo] = pasos_[paso];
+  return `<div class="bienvenida"><div class="barra">${pasos_.map((_, i) => `<i class="${i <= paso ? 'on' : ''}"></i>`).join('')}</div>
+  <h1>${titulo}</h1><p class="muted">${sub}</p>${cuerpo}<p class="err" style="color:var(--c-periodo)"></p>
+  <button class="pri ancho" data-a="pasoSig">${paso === pasos_.length - 1 ? 'Empezar' : 'Continuar'}</button>${paso ? '<button class="link" data-a="pasoAnt">‹ Volver</button>' : ''}
+  <p class="rav-nota">Si tenés dudas, consultá con tu Rav.</p></div>`;
+}
+function terminarBienvenida() {
+  Object.assign(S.criterios, { haflaga: 'dias' }, M.PERFILES[resp.perfil].cambios, { perfil: resp.perfil, seguimiento: resp.seguimiento, regularTipo: resp.regularTipo, regularDias: +resp.regularDias, regularDiaMes: +resp.regularDiaMes });
+  S.anti.elegido = true; S.perfil.anticonc = resp.pastillas === 'si';
+  if (resp.ciudad && resp.ciudad !== S.perfil.ciudad) { S.perfil.ciudad = resp.ciudad; S.perfil.ubicAuto = false; }
+  S.bienvenida = true; resp = null; paso = 0; vista = 'inicio'; vistas = []; guardar(); pasos = []; pintar(); scrollTo(0, 0); setTimeout(preguntarAvisos, 600);
+}
+document.addEventListener('input', e => { const k = e.target.dataset?.resp; if (k && resp) resp[k] = e.target.value; });
 function pintar() {
   document.body.classList.toggle('con-he', !!S.perfil.mostrarHe);
+  if (falta()) { $('#app').innerHTML = vBienvenida(); return; }
   $('#app').innerHTML = `<header><div class="row nowrap">${vista !== 'inicio' ? '<button data-a="volver" aria-label="Volver">‹ Volver</button>' : ''}<div class="brand">Luach</div></div>${pasos.length ? '<button data-a="deshacer" aria-label="Deshacer">↩ Deshacer</button>' : ''}<div class="row nowrap">${campana()}${demo ? '<button data-a="ir" data-v="ajustes"><small>Demo</small></button>' : '<button data-a="bloquear" aria-label="Bloquear">🔒</button>'}</div></header><nav>${NAV.map(([k, i, t]) => `<button class="${vista === k || (k === 'mas' && enMas(vista)) ? 'on' : ''}" data-a="ir" data-v="${k}"><b>${i}</b>${t}</button>`).join('')}</nav><main>${VISTAS[vista]()}<p class="rav-nota">Ante cualquier duda, consultá siempre con tu Rav.</p></main>`;
 }
 
@@ -720,12 +747,15 @@ const A = {
       if (d.p1.length < 8) return 'Usá al menos 8 caracteres.'; if (d.p1 !== d.p2) return 'Las contraseñas no coinciden.';
       const n = nuevoEstado(); n.perfil.nombre = d.nombre;
       let codigo; try { codigo = await Almacen.crear(d.p1, n); } catch (e) { return 'Este navegador no permite cifrar. No se creó la cuenta.'; }
-      S = n; demo = false; vista = 'ajustes'; iniciarUI(); navigator.storage?.persist?.(); setTimeout(() => mostrarCodigo(codigo, bioPosible), 0); }); },
+      S = n; demo = false; vista = 'inicio'; paso = 0; resp = null; iniciarUI(); navigator.storage?.persist?.(); setTimeout(() => mostrarCodigo(codigo, bioPosible), 0); }); },
   nuevoCodigo: () => hoja(form('Código de recuperación', campo('p', 'Confirmá tu contraseña', '', 'password')), async d => { try { const c = await Almacen.nuevoCodigo(d.p); setTimeout(() => mostrarCodigo(c), 0); } catch (e) { return 'Contraseña incorrecta.'; } }),
   ofrecerBio: () => hoja('<h2>¿Querés entrar con Face ID?</h2><p>Es más rápido. La contraseña queda como respaldo.</p><div class="row"><button class="pri" data-a="bioActivar">Activar</button><button data-a="cerrar">Ahora no</button></div>'),
   volver: () => { cerrar(); if (vista === 'registro') privado = false; vista = vistas.pop() || 'inicio'; pintar(); scrollTo(0, 0); },
   deshacer: () => { if (!pasos.length) return; cerrar(); const { push, preguntado } = S; S = Object.assign(JSON.parse(pasos.pop()), { push, preguntado }); ultimaFoto = JSON.stringify(S); Almacen.guardar(S); plan_ = null; fichaId = null; registrarGPS(); pintar(); },
   rav: formRav,
+  elegir: v => { const [k, x] = v.split('|'); resp[k] = x; pintar(); },
+  pasoAnt: () => { paso--; pintar(); },
+  pasoSig: () => { if (paso === 1 && resp.seguimiento === 'regular') { const mes = resp.regularTipo === 'mes', n = +(mes ? resp.regularDiaMes : resp.regularDias); if (!Number.isInteger(n) || n < 1 || n > (mes ? 30 : 90)) { $('.bienvenida .err').textContent = 'Revisá el número.'; return; } } if (paso < 3) { paso++; pintar(); scrollTo(0, 0); } else terminarBienvenida(); },
   campana: () => {
     if (demo) return hoja('<p>Las notificaciones se activan desde tu cuenta, no en la demostración.</p>');
     if (!hayPush()) return hoja('<p>Para activarlas, instalá la app en la pantalla de inicio y abrila desde el ícono (en iPhone, iOS 16.4 o más nuevo).</p>');
@@ -788,7 +818,7 @@ function ubicar(avisar) {
 }
 function iniciarUI() { setTimeout(sincronizarAvisos, 200); setTimeout(preguntarAvisos, 900); const n = nuevoEstado(); S.anti = { ...n.anti, ...S.anti }; if ((S.v || 1) < 3) { S.perfil.mostrarHe = false; S.perfil.ubicAuto = true; S.anti.elegido = !!S.perfil.anticonc; S.v = 3; } registrarGPS(); for (const k of Object.keys(S.anti.ajustes || {})) if (k.includes('-')) { const n = Math.max(0, Math.round((M.rd(k) - M.rd(S.anti.inicio)) / (+S.anti.activos + +S.anti.pausa))); S.anti.ajustes[n] = S.anti.ajustes[k]; delete S.anti.ajustes[k]; } bSel = null; setTimeout(() => ubicar(false), 50); S.criterios = { ...n.criterios, ...S.criterios }; Object.assign(S.criterios, { beinonit: '30', beinonit24: false }); if (+S.criterios.minDias < 4) S.criterios.minDias = 4;
   for (const [id] of RECS) S.recordatorios[id] ||= { on: true, hora: '' }; delete S.recordatorios.estimado; for (const x of Object.values(S.recordatorios)) if (x.hora === '18:00') x.hora = '';
-  pasos = []; vistas = []; ultimaFoto = JSON.stringify(S); fichaId = null; plan_ = null; cur = hoyCivil().slice(0, 7); sel = hoy(); privado = false; pintar(); }
+  pasos = []; vistas = []; paso = 0; resp = null; ultimaFoto = JSON.stringify(S); fichaId = null; plan_ = null; cur = hoyCivil().slice(0, 7); sel = hoy(); privado = false; pintar(); }
 /* Botón "atrás" del celular: cierra lo abierto o vuelve a la pantalla anterior. */
 window.addEventListener('popstate', () => { if ($('#modal').innerHTML) return cerrar(); if (S && vistas.length) A.volver(); });
 document.addEventListener('change', e => { if (!['seguimiento', 'regularTipo'].includes(e.target.name)) return; const f = e.target.form; $('#solo-regular').hidden = f.seguimiento.value !== 'regular'; $('#por-intervalo').hidden = f.regularTipo.value !== 'intervalo'; $('#por-mes').hidden = f.regularTipo.value !== 'mes'; });

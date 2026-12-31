@@ -146,6 +146,14 @@ header button{padding-left:8px;padding-right:8px}
 .portada li i{flex:none;width:9px;height:9px;border-radius:50%;background:var(--acento);margin-top:6px}
 .portada li b{display:block;font-weight:600}.portada li small{display:block;color:var(--soft)}
 .portada button.ancho{margin-bottom:9px}
+
+.bienvenida{max-width:420px;margin:0 auto;padding:4vh 4px 0}
+.bienvenida h1{margin:18px 0 6px}
+.bienvenida .barra{display:flex;gap:6px}.bienvenida .barra i{flex:1;height:5px;border-radius:5px;background:#d9e7ee}.bienvenida .barra i.on{background:var(--acento)}
+.bienvenida .eleccion{display:block;width:100%;text-align:left;padding:14px 16px;margin-top:10px;background:#fff;border:1.5px solid #d9e7ee;border-radius:14px}
+.bienvenida .eleccion.on{border-color:var(--acento);background:#e4f3fb;color:var(--ink)}
+.bienvenida .eleccion b{display:block;font-weight:600}.bienvenida .eleccion small{display:block;color:var(--soft)}
+.bienvenida .pri.ancho{margin-top:20px}
 #nueva{position:fixed;left:12px;right:12px;bottom:calc(env(safe-area-inset-bottom) + 76px);z-index:20;background:#173445;color:#fff;border-radius:12px;padding:12px 14px;display:flex;justify-content:space-between;align-items:center;gap:10px}
 #nueva button{background:#fff;border-color:#fff;color:#173445;font-weight:700}
 body{padding-top:env(safe-area-inset-top)}

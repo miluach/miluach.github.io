@@ -154,6 +154,9 @@ header button{padding-left:8px;padding-right:8px}
 .bienvenida .eleccion.on{border-color:var(--acento);background:#e4f3fb;color:var(--ink)}
 .bienvenida .eleccion b{display:block;font-weight:600}.bienvenida .eleccion small{display:block;color:var(--soft)}
 .bienvenida .pri.ancho{margin-top:20px}
+
+.mkPais summary{padding:14px 2px;font-size:1.1rem;cursor:pointer}
+.mikve[hidden],.mkPais[hidden]{display:none}
 #nueva{position:fixed;left:12px;right:12px;bottom:calc(env(safe-area-inset-bottom) + 76px);z-index:20;background:#173445;color:#fff;border-radius:12px;padding:12px 14px;display:flex;justify-content:space-between;align-items:center;gap:10px}
 #nueva button{background:#fff;border-color:#fff;color:#173445;font-weight:700}
 body{padding-top:env(safe-area-inset-top)}

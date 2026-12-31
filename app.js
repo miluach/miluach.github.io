@@ -513,45 +513,93 @@ function cuadroBio() {
   if (!bioPosible) return '<p class="muted">Face ID no está disponible acá. Funciona con la app en su propia dirección; dentro del visor de Claude está bloqueado.</p>';
   return '<button class="pri" data-a="bioActivar">Activar Face ID</button>';
 }
-/* Mikvaot con dirección publicada; las de Jabad van aparte y con aviso. [nombre, comunidad, dirección, localidad, teléfono] */
+/* Mikvaot con dirección publicada. [nombre, comunidad, dirección, localidad, teléfono internacional, es de Jabad o su supervisión] */
+const S_ = 'Comunidad sefaradí', A_ = 'Comunidad ashkenazí', N_ = 'Comunidad sin confirmar', J_ = 'Jabad';
 const MIKVAOT = [
-  ['Ciudad de Buenos Aires', [
-    ['Yeshurún', 'Comunidad sefaradí', 'J. M. Gutiérrez 3976', 'Palermo', '011 4804-7577'],
-    ['Instituto Taharut', 'Comunidad sin confirmar', 'Larrea 732', 'Once', '011 4962-7047'],
-    ['Ajdut Israel', 'Comunidad ashkenazí', 'Moldes 2449', 'Belgrano', '011 4784-6719'],
-    ['Mikve de la calle Bogotá (Khal Jaredim)', 'Comunidad ashkenazí', 'Bogotá 3015', 'Flores', '011 4612-1050']]],
-  ['Gran Buenos Aires', [
-    ['Ahabat Ajim', 'Comunidad sefaradí', 'Sitio de Montevideo 1021', 'Lanús Este', '011 4240-5086']]],
-  ['Interior', [
-    ['Schebet Ahim', 'Comunidad sefaradí', 'Dorrego 1160', 'Rosario', '0341 448-9175'],
-    ['Birkhot Shamaim', 'Comunidad sin confirmar', '9 de Julio 625', 'San Miguel de Tucumán', '']]]];
-const MIKVAOT_JABAD = [
-  ['Ciudad de Buenos Aires', [
-    ['Mei Tzipora', 'Tucumán 2926', 'Once', '011 2277-0770'],
-    ['Ein Shoshana', 'Ecuador 741', 'Once', '011 4963-8780'],
-    ['Jabad Central', 'Agüero 1164', 'Barrio Norte', '011 4963-1221'],
-    ['Mei Menajem', 'Malabia 2180', 'Palermo', '011 4833-7316'],
-    ['Naomi Sara', 'Billinghurst 664', 'Almagro', ''],
-    ['Lela', 'Amenábar 2972', 'Núñez', ''],
-    ['Maaian Jana', 'Helguera 2333', 'Villa del Parque', '011 4504-1908'],
-    ['Jabad Flores', 'Argerich 925', 'Flores', '011 4612-5652']]],
-  ['Gran Buenos Aires', [
-    ['Mei Menajem Zona Oeste', 'Casullo 180', 'Morón', '011 4627-3563']]],
-  ['Interior', [
-    ['La Plata', 'Calle 16 N° 732', 'La Plata', ''],
-    ['Mar del Plata (enero y febrero)', 'Arenales 3124', 'Mar del Plata', '0223 495-5948'],
-    ['Miramar (enero y febrero)', 'Calle 27 entre 14 y 16', 'Miramar', '02291 43-1820'],
-    ['Llao Llao', 'Av. Bustillo km 25,5', 'San Carlos de Bariloche', ''],
-    ['Rosario', 'Mendoza 1568', 'Rosario', '0341 426-0208'],
-    ['Córdoba', 'Sucre 1380', 'Córdoba', '0351 471-0223'],
-    ['Tucumán', 'Lamadrid 623', 'San Miguel de Tucumán', '0381 424-8892'],
-    ['Bahía Blanca', 'España 42', 'Bahía Blanca', '0291 453-6582']]]];
+  ['Argentina', [
+    ['Yeshurún', S_, 'J. M. Gutiérrez 3976', 'Palermo, CABA', '+54 11 4804-7577'],
+    ['Ahabat Ajim', S_, 'Sitio de Montevideo 1021', 'Lanús Este', '+54 11 4240-5086'],
+    ['Schebet Ahim', S_, 'Dorrego 1160', 'Rosario', '+54 341 448-9175'],
+    ['Instituto Taharut', N_, 'Larrea 732', 'Once, CABA', '+54 11 4962-7047'],
+    ['Birkhot Shamaim', N_, '9 de Julio 625', 'San Miguel de Tucumán', ''],
+    ['Ajdut Israel', A_, 'Moldes 2449', 'Belgrano, CABA', '+54 11 4784-6719'],
+    ['Khal Jaredim', A_, 'Bogotá 3015', 'Flores, CABA', '+54 11 4612-1050'],
+    ['Mei Tzipora', 'Supervisión Rab Feigelstock', 'Tucumán 2926', 'Once, CABA', '+54 9 11 2277-0770', 1],
+    ['Jabad Barrio Norte', J_, 'Agüero 1164', 'CABA', '+54 11 4963-1221', 1],
+    ['Maaian Jana', J_, 'Helguera 2333', 'Villa del Parque, CABA', '+54 11 4504-1908', 1],
+    ['Jabad Flores', J_, 'Argerich 925', 'Flores, CABA', '+54 11 4612-5652', 1],
+    ['Naomi Sara', 'Supervisión Rab Feigelstock', 'Billinghurst 664', 'CABA', '', 1],
+    ['Lela', 'Supervisión Rab Feigelstock', 'Amenábar 2972', 'CABA', '', 1],
+    ['Villa Celina', J_, 'Casullo 180', 'Morón', '+54 11 4627-3563', 1],
+    ['Ein Shoshana', J_, 'Ecuador 741', 'Once, CABA', '+54 11 4963-8780', 1],
+    ['Mei Menajem', J_, 'Malabia 2180', 'Palermo, CABA', '+54 11 4833-7316', 1],
+    ['Jabad La Plata', J_, 'Calle 16 N° 732', 'La Plata', '', 1],
+    ['Mar del Plata (verano)', J_, 'Arenales 3124', 'Mar del Plata', '+54 223 495-5948', 1],
+    ['Miramar (verano)', J_, 'Calle 27 entre 14 y 16', 'Miramar', '+54 2291 43-1820', 1],
+    ['Llao Llao', J_, 'Av. Bustillo km 25,5', 'Bariloche', '', 1],
+    ['Jabad Rosario', J_, 'Mendoza 1568', 'Rosario', '+54 341 426-0208', 1],
+    ['Jabad Córdoba', J_, 'Sucre 1380', 'Córdoba', '+54 351 471-0223', 1],
+    ['Jabad Bahía Blanca', J_, 'España 42', 'Bahía Blanca', '+54 291 453-6582', 1],
+    ['Jabad Tucumán', J_, 'Lamadrid 623', 'San Miguel de Tucumán', '+54 381 424-8892', 1]]],
+  ['Uruguay', [
+    ['Mei Menujot', J_, 'Cavia 2729', 'Montevideo', '+598 99 288 999', 1],
+    ['Mikve Rajel', J_, '', 'Punta del Este', '+598 93 906 609', 1]]],
+  ['Chile', [
+    ['Comunidad Sefaradí', S_, 'Av. Ricardo Lyon 812', 'Santiago', '+56 2 2202-0330'],
+    ['Mei Menajem', J_, 'Los Cactus 1575, La Dehesa', 'Santiago', '+56 2 2216-2770', 1]]],
+  ['Brasil', [
+    ['Charles e Tania Cohab', N_, 'Rua Talmud Thorá 296', 'São Paulo', '+55 11 3333-7700'],
+    ['Congregação Monte Sinai', N_, 'Rua Piauí 624', 'São Paulo', ''],
+    ['Knesset Israel', N_, 'R. Dr. Brasílio Machado 91', 'São Paulo', '+55 11 99680-0777'],
+    ['Beit Lubavitch', J_, 'Rua General Venâncio Flores 221', 'Leblon, Río de Janeiro', '+55 21 3543-3770', 1]]],
+  ['Panamá', [
+    ['Shevet Ahim', S_, 'Calle 44, Bella Vista', 'Ciudad de Panamá', '+507 225-5990'],
+    ['Bet Max veSarah', N_, 'Punta Pacífica', 'Ciudad de Panamá', '+507 6618-0397'],
+    ['Beth El', A_, 'Calle Winston Churchill, Paitilla', 'Ciudad de Panamá', '+507 6613-8397']]],
+  ['México', [
+    ['Maguén David', S_, 'Platón 413, Polanco', 'Ciudad de México', '+52 55 5280-5587'],
+    ['Mikvah Moishea', N_, 'Calle Quetzal lote 12, km 7,5 Zona Hotelera', 'Cancún', '+52 998 151-5265']]],
+  ['Estados Unidos', [
+    ['Sephardic Mikvah Israel', S_, '810 Avenue S', 'Brooklyn, Nueva York', '+1 718-339-4600'],
+    ['Mikvah Yisroel of Flatbush', N_, '1980 Avenue L', 'Brooklyn, Nueva York', '+1 718-258-7704'],
+    ['Deal Ladies Mikveh', N_, '201 Jerome Ave', 'Deal, Nueva Jersey', '+1 732-531-1712'],
+    ['Magen David', S_, '395 Deal Rd', 'Ocean Township, Nueva Jersey', '+1 732-531-3220'],
+    ['Netive Ezra (Alicia bat Frida)', S_, '2655 NE 207 St', 'Aventura, Miami', '+1 954-258-5611'],
+    ['Grace Cayre (Safra)', S_, '19275 Mystic Pointe Dr', 'Aventura, Miami', '+1 786-966-8566'],
+    ['Daughters of Israel', N_, '2530 Pine Tree Dr', 'Miami Beach', '+1 305-672-3500'],
+    ['The Shul of Bal Harbour', J_, '9540 Collins Ave', 'Surfside, Miami', '+1 305-866-1492', 1]]],
+  ['Israel', [
+    ['Ciudad Vieja', 'Mikve pública', 'HaOmer 11', 'Jerusalén', '+972 2-628-3715'],
+    ['Rehavia', 'Mikve pública', "HaAri 5", 'Jerusalén', '+972 2-563-2783'],
+    ['Talpiot Mizraj', 'Mikve pública', 'Avshalom Haviv 105', 'Jerusalén', '+972 2-672-3026'],
+    ['Lev HaIr', 'Mikve pública', 'Bar Kojba 54', 'Tel Aviv', '+972 3-528-8055'],
+    ['Merkaz', 'Mikve pública', 'Yavne 10', 'Tel Aviv', '+972 3-629-6512']]],
+  ['España', [
+    ['Beth Yaakov', N_, 'Calle Balmes 3', 'Madrid', '+34 652 131 888'],
+    ['Mikve de la calle Avenir', N_, "Carrer de l'Avenir 24", 'Barcelona', '+34 932 00 85 13'],
+    ['Jabad Barcelona', J_, 'Calle Burdeos 25', 'Barcelona', '+34 607 92 28 05', 1]]],
+  ['Francia', [
+    ['Centre Rambam', N_, '19 rue Galvani (17e)', 'París', '+33 6 21 38 78 41'],
+    ['Riquet', N_, '25 rue Riquet (19e)', 'París', '+33 1 40 36 40 92'],
+    ['Mei Menachem Maor', N_, '9 rue Jacques Ibert (17e)', 'París', '+33 6 77 72 45 72']]],
+  ['Inglaterra', [
+    ['Northwest London Communal', N_, '40 Golders Green Crescent', 'Londres', '+44 20 8731 9494'],
+    ['Central London', N_, '21 Andover Place (NW6)', 'Londres', '+44 20 7372 7237']]]];
 const AVISO_JABAD = 'Si sos sefaradí, antes de sumergirte en una mikve de Jabad consultá con tu Rav si podés.';
+const sinAcentos = t => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 function vMikvaot() {
-  const tel = t => 'tel:+54' + t.replace(/\D/g, '').slice(1);
-  const tarjeta = (n, c, d, loc, t) => `<div class="card mikve"><h3>${n}</h3><p class="muted">${c}</p><p>${d}, ${loc}</p><p>${t ? `<a href="${tel(t)}">Llamar ${t}</a> · ` : ''}<a href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(d + ', ' + loc + ', Argentina')}" target="_blank" rel="noopener">Cómo llegar</a></p></div>`;
-  return `<h1>Mikvaot</h1><div class="warn"><b>Llamá antes de ir</b> para confirmar horario, turno y que siga funcionando. Preguntale a tu Rav cuál te corresponde.</div><div class="warn"><b>${AVISO_JABAD}</b> Están al final de la lista.</div>` + MIKVAOT.map(([zona, l]) => `<h3>${zona}</h3>` + l.map(([n, c, d, loc, t]) => tarjeta(n, c, d, loc, t)).join('')).join('') + `<h2>Mikvaot de Jabad</h2><div class="warn"><b>${AVISO_JABAD}</b></div>` + MIKVAOT_JABAD.map(([zona, l]) => `<h3>${zona}</h3>` + l.map(([n, d, loc, t]) => tarjeta(n, 'Jabad · sefaradim: consultar con el Rav', d, loc, t)).join('')).join('') + '<p class="muted">¿Falta alguna o hay un dato viejo? Avisale a tu Rav para que la agreguemos.</p>';
+  const tarjeta = pais => ([n, c, d, loc, t, jabad]) => `<div class="card mikve" data-q="${sinAcentos(`${n} ${c} ${d} ${loc} ${pais}`)}"><h3>${n}</h3><p class="muted">${c}</p><p>${d ? d + ', ' : ''}${loc}</p>${jabad ? `<div class="warn">${AVISO_JABAD}</div>` : ''}<p>${t ? `<a href="tel:${t.replace(/[^+\d]/g, '')}">Llamar ${t}</a>` : ''}${t && d ? ' · ' : ''}${d ? `<a href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${d}, ${loc}, ${pais}`)}" target="_blank" rel="noopener">Cómo llegar</a>` : ''}</p></div>`;
+  return `<h1>Mikvaot</h1><div class="warn"><b>Llamá antes de ir</b> para confirmar horario, turno y que siga funcionando. Preguntale a tu Rav cuál te corresponde. ${AVISO_JABAD}</div>
+  <label>Buscar ciudad o país<input type="search" id="mkBuscar" placeholder="Ej.: Miami, Bariloche"></label>` + MIKVAOT.map(([pais, l]) => `<details class="mkPais" ${pais === 'Argentina' ? 'open' : ''}><summary><b>${pais}</b> (${l.length})</summary>${l.map(tarjeta(pais)).join('')}</details>`).join('') + '<p class="muted">¿No está la ciudad que buscás? <a href="https://mikvah.org/directory" target="_blank" rel="noopener">Directorio mundial de mikvaot</a> (en inglés).</p>';
 }
+document.addEventListener('input', e => {
+  if (e.target.id !== 'mkBuscar') return;
+  const q = sinAcentos(e.target.value.trim());
+  document.querySelectorAll('.mkPais').forEach(d => {
+    let hay = 0; d.querySelectorAll('.mikve').forEach(c => { c.hidden = !c.dataset.q.includes(q); if (!c.hidden) hay++; });
+    d.hidden = !hay; d.open = q ? true : d.querySelector('summary b').textContent === 'Argentina';
+  });
+});
 /* Resumen para el Rav. Se arma solo con lo marcado; el registro personal (relaciones) no se lee nunca acá. */
 function textoRav(o) {
   const p = periodoFicha(), f = n => `${diaSem(n)} ${fgc(n)}`, he_ = n => `${M.hd(n).getDate()} ${M.hd(n).getMonthName()}`;

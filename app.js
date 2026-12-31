@@ -917,7 +917,7 @@ const logo = () => `<img class="logo" src="icon-192.png" alt=""><div class="bran
 function pantallaClave() {
   S = null; cerrar();
   const bio = bioPosible && Almacen.bioActiva();
-  $('#app').innerHTML = `<div class="card hero" style="max-width:380px;margin:6vh auto;text-align:center">${logo()}<p>Tu agenda está protegida.</p>
+  $('#app').innerHTML = `<div class="card hero" style="max-width:380px;margin:6vh auto;text-align:center">${logo()}<p>Tus datos están protegidos.</p>
   ${bio ? '<p style="margin:18px 0"><button class="claro" id="conBio">Entrar con Face ID</button></p><p><small>o con tu contraseña</small></p>' : ''}
   <form id="clave"><label>Contraseña<input type="password" name="p" required></label><p class="err"></p><button class="${bio ? 'borde' : 'claro'}">Ingresar</button></form>${Almacen.hayCodigo() ? '<p><button class="borde" id="olvide" style="margin-top:12px">Olvidé mi contraseña</button></p>' : ''}<p><button class="borde" id="verDemo" style="margin-top:12px">Ver la demostración</button></p></div>`;
   const entrar = st => { S = st; demo = false; vista = 'inicio'; iniciarUI(); };

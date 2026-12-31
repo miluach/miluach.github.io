@@ -430,7 +430,7 @@ function vPlanificar() {
 
 function vMas() {
   const b = (v, t, s) => `<div class="item" data-a="ir" data-v="${v}"><div><b>${t}</b><br><small>${s}</small></div><small>›</small></div>`;
-  return `<h1>Más</h1><div class="card">${b('historial', 'Historial', 'Todos tus ciclos')}${b('anti', 'Pastillas anticonceptivas', S.perfil.anticonc ? 'Tomás pastillas' : 'No tomás pastillas')}${b('registro', 'Registro personal', 'Sección privada')}${b('ajustes', 'Perfil y configuración', 'Ubicación, criterios, recordatorios, privacidad')}</div>`;
+  return `<h1>Más</h1><div class="card">${b('historial', 'Historial', 'Todos tus ciclos')}${b('mikvaot', 'Mikvaot', 'Direcciones y teléfonos')}${b('anti', 'Pastillas anticonceptivas', S.perfil.anticonc ? 'Tomás pastillas' : 'No tomás pastillas')}${b('registro', 'Registro personal', 'Sección privada')}${b('ajustes', 'Perfil y configuración', 'Ubicación, criterios, recordatorios, privacidad')}</div>`;
 }
 
 function analizarViaje(v) {
@@ -505,19 +505,34 @@ function vAjustes() {
 
 const svg = d => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>`;
 const NAV = [['inicio', svg('M4 11l8-7 8 7v9H4z'), 'Inicio'], ['ficha', svg('M6 3h12v18H6zM9 8h6M9 12h6M9 16h4'), 'Ficha'], ['calendario', svg('M4 5h16v15H4zM4 10h16M8 3v4M16 3v4'), 'Calendario'], ['planificar', svg('M5 19L19 5M10 5h9v9'), 'Planificar'], ['mas', svg('M4 7h16M4 12h16M4 17h16'), 'Más']];
-const VISTAS = { inicio: vInicio, ficha: vFicha, calendario: vCalendario, historial: vHistorial, mas: vMas, planificar: vPlanificar, anti: vAnti, registro: vRegistro, ajustes: vAjustes };
-const enMas = v => ['historial', 'anti', 'registro', 'ajustes'].includes(v);
+const VISTAS = { inicio: vInicio, ficha: vFicha, calendario: vCalendario, historial: vHistorial, mas: vMas, planificar: vPlanificar, anti: vAnti, registro: vRegistro, ajustes: vAjustes, mikvaot: vMikvaot };
+const enMas = v => ['historial', 'anti', 'registro', 'ajustes', 'mikvaot'].includes(v);
 let bioPosible = false;
 function cuadroBio() {
   if (Almacen.bioActiva()) return '<p><span class="tag">Face ID activado</span></p><button data-a="bioQuitar">Desactivar Face ID</button>';
   if (!bioPosible) return '<p class="muted">Face ID no está disponible acá. Funciona con la app en su propia dirección; dentro del visor de Claude está bloqueado.</p>';
   return '<button class="pri" data-a="bioActivar">Activar Face ID</button>';
 }
+/* Mikvaot que no son de Jabad, con dirección publicada. [nombre, comunidad, dirección, localidad, teléfono] */
+const MIKVAOT = [
+  ['Ciudad de Buenos Aires', [
+    ['Yeshurún', 'Comunidad sefaradí', 'J. M. Gutiérrez 3976', 'Palermo', '011 4804-7577'],
+    ['Instituto Taharut', 'Comunidad sin confirmar', 'Larrea 732', 'Once', '011 4962-7047'],
+    ['Ajdut Israel', 'Comunidad ashkenazí', 'Moldes 2449', 'Belgrano', '011 4784-6719'],
+    ['Mikve de la calle Bogotá (Khal Jaredim)', 'Comunidad ashkenazí', 'Bogotá 3015', 'Flores', '011 4612-1050']]],
+  ['Gran Buenos Aires', [
+    ['Ahabat Ajim', 'Comunidad sefaradí', 'Sitio de Montevideo 1021', 'Lanús Este', '011 4240-5086']]],
+  ['Interior', [
+    ['Schebet Ahim', 'Comunidad sefaradí', 'Dorrego 1160', 'Rosario', '0341 448-9175'],
+    ['Birkhot Shamaim', 'Comunidad sin confirmar', '9 de Julio 625', 'San Miguel de Tucumán', '']]]];
+function vMikvaot() {
+  const tel = t => 'tel:+54' + t.replace(/\D/g, '').slice(1);
+  return `<h1>Mikvaot</h1><div class="warn"><b>Llamá antes de ir</b> para confirmar horario, turno y que siga funcionando. Preguntale a tu Rav cuál te corresponde.</div>` + MIKVAOT.map(([zona, l]) => `<h3>${zona}</h3>` + l.map(([n, c, d, loc, t]) => `<div class="card mikve"><h3>${n}</h3><p class="muted">${c}</p><p>${d}, ${loc}</p><p>${t ? `<a href="${tel(t)}">Llamar ${t}</a> · ` : ''}<a href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(d + ', ' + loc + ', Argentina')}" target="_blank" rel="noopener">Cómo llegar</a></p></div>`).join('')).join('') + '<p class="muted">No se incluyen las de Jabad. ¿Falta alguna o hay un dato viejo? Avisale a tu Rav para que la agreguemos.</p>';
+}
 /* Resumen para el Rav. Se arma solo con lo marcado; el registro personal (relaciones) no se lee nunca acá. */
 function textoRav(o) {
   const p = periodoFicha(), f = n => `${diaSem(n)} ${fgc(n)}`, he_ = n => `${M.hd(n).getDate()} ${M.hd(n).getMonthName()}`;
   const ona = x => x === 'dia' ? 'de día' : 'de noche', l = ['Consulta para el Rav'];
-  if (o.consulta) l.push('', o.consulta);
   if (p && o.ficha) {
     l.push('', `Período: ${f(M.rd(p.inicio))} (${he_(p.dia)}), ${ona(p.parte)}${p.hora ? ', ' + p.hora : ''}`);
     const h = purifDe(p.id), pl = h && planDe(h);
@@ -532,12 +547,13 @@ function textoRav(o) {
   if (o.historial) l.push('', 'Períodos anteriores:', ...periodos().slice(-6).map(x => `${fgc(M.rd(x.inicio))} (${he_(x.dia)}), ${ona(x.parte)}`));
   if (o.pastillas && simActiva()) l.push('', `Toma pastillas anticonceptivas${S.anti.nombre ? ' (' + S.anti.nombre + ')' : ''}.`);
   if (o.notas && p) { const h = purifDe(p.id), n = [p.notas, h?.notas, ...Object.entries(h?.bedikot || {}).filter(([, b]) => b.obs).map(([d, b]) => `Día ${d}: ${b.obs}`)].filter(Boolean); if (n.length) l.push('', 'Notas:', ...n); }
+  if (o.consulta) l.push('', 'Mi pregunta:', o.consulta);
   return l.join('\n');
 }
 function formRav() {
   const chk = (n, t, v) => `<label class="chk"><input type="checkbox" name="${n}" ${v ? 'checked' : ''}>${t}</label>`;
-  hoja(`<h2 style="margin-top:4px">Enviar al Rav</h2><p class="muted">Vos elegís qué va. El registro personal no se incluye nunca.</p><div id="rav">${area('consulta', 'Tu pregunta (opcional)')}${chk('ficha', 'Ficha de este ciclo', true)}${chk('onot', 'Mis Onot', true)}${chk('historial', 'Períodos anteriores', false)}${S.perfil.anticonc ? chk('pastillas', 'Que tomo pastillas', false) : ''}${chk('notas', 'Mis notas y observaciones', false)}
-  <label>Así se va a enviar<textarea id="ravTexto" rows="10" readonly></textarea></label></div><div class="row"><button class="pri" id="ravEnviar">Compartir</button><button id="ravCopiar">Copiar</button></div>`);
+  hoja(`<h2 style="margin-top:4px">Enviar al Rav</h2><p class="muted">Vos elegís qué va. El registro personal no se incluye nunca.</p><div id="rav">${chk('ficha', 'Ficha de este ciclo', true)}${chk('onot', 'Mis Onot', true)}${chk('historial', 'Períodos anteriores', false)}${S.perfil.anticonc ? chk('pastillas', 'Que tomo pastillas', false) : ''}${chk('notas', 'Mis notas y observaciones', false)}
+  <label>Así se va a enviar<textarea id="ravTexto" rows="10" readonly></textarea></label>${area('consulta', '<b>Escribí tu pregunta para el Rav</b>')}</div><div class="row"><button class="pri" id="ravEnviar">Compartir</button><button id="ravCopiar">Copiar</button></div>`);
   const c = $('#rav'), t = $('#ravTexto');
   const armar = () => { t.value = textoRav({ consulta: c.querySelector('[name=consulta]').value.trim(), ...Object.fromEntries([...c.querySelectorAll('input[type=checkbox]')].map(i => [i.name, i.checked])) }); };
   c.oninput = c.onchange = armar; armar();

@@ -1,0 +1,706 @@
+(function () {
+const M = window.Motor;
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const uid = () => Math.random().toString(36).slice(2, 9);
+const he = t => `<span class="he" lang="he">${t}</span>`;
+const bi = (es, h) => `${es} ${he(h)}`;
+const MESES = ['enero','febrero','marzo','abril','mayo','junio','julio','agosto','septiembre','octubre','noviembre','diciembre'];
+const DOW = ['Dom','Lun','Mar','Mié','Jue','Vie','Sáb'];
+
+/* ---------- estado ---------- */
+let S, demo = true, vista = 'inicio', cur, modoCal = 'mes', sel, privado = false, viajeSel = null, fichaId = null, plan_ = null, ubicEstado = '', bSel = null;
+const hoyCivil = () => new Intl.DateTimeFormat('en-CA', { timeZone: M.CIUDADES[S?.perfil.ciudad]?.[2] || 'America/Argentina/Buenos_Aires' }).format(new Date());
+const hoy = () => M.rd(hoyCivil());
+const horaAhora = () => new Intl.DateTimeFormat('es-AR', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: M.CIUDADES[S.perfil.ciudad][2] }).format(new Date());
+
+const RECS = [['estimado','Próximo período estimado','וסת'],['separacion','Días de separación','ימי פרישה'],['haflaga','Onat HaFlagá','וסת הפלגה'],['jodesh','Onat HaJodesh','וסת החודש'],['beinonit','Onat HaBenonit','וסת הבינונית'],['hefsek','Hefsek Tahará','הפסק טהרה'],['manana','Bediká de la mañana','בדיקת שחרית'],['tarde','Bediká de la tarde','בדיקת ערבית'],['limpios','Siete días limpios','שבעה נקיים'],['mikve','Noche de mikve','ליל טבילה'],['pastilla','Anticonceptivo','גלולה']];
+
+function nuevoEstado() {
+  return { v: 3, anti: { ajustes: {}, elegido: false, tipo: 'combinada', plan: null, nombre: '', activos: 21, pausa: 7, desfase: 3, inicio: '', hora: '21:00', tomas: {} }, perfil: { nombre: '', nac: '', nacHe: '', boda: '', ciudad: 'Buenos Aires', idioma: 'es', extra: '', anticonc: false, mostrarHe: false, ubicAuto: true, gps: null, tema: 'celeste' },
+    criterios: { ...M.CRITERIOS_BASE }, periodos: [], purif: [], cumpl: {}, intimidad: [], viajes: [],
+    recordatorios: Object.fromEntries(RECS.map(r => [r[0], { on: r[0] !== 'pastilla', hora: r[0] === 'manana' ? '08:00' : '18:00' }])) };
+}
+function datosDemo() {
+  S = nuevoEstado(); const t = hoy();
+  Object.assign(S.perfil, { nombre: 'Miriam (demo)', nac: '1994-03-14', nacHe: M.hd(M.rd('1994-03-14')).renderGematriya(), boda: '2019-06-18' });
+  [122, 94, 66, 37, 9].forEach((k, i) => S.periodos.push({ id: 'd' + i, inicio: M.iso(t - k), hora: '11:30', parte: 'dia', dia: t - k, fin: M.iso(t - k + 4), notas: i === 4 ? 'Nota ficticia de ejemplo.' : '' }));
+  const hf = { id: 'h1', periodoId: 'd4', fecha: M.iso(t - 5), hora: '18:30', resultado: 'limpio', notas: '', bedikot: {}, mikveHecha: false };
+  for (let n = 1; n <= 4; n++) hf.bedikot[n] = { m: { estado: 'hecha', res: 'limpio' }, t: { estado: n === 4 ? 'pendiente' : 'hecha', res: n === 4 ? '' : 'limpio' } };
+  S.purif.push(hf);
+  [-33, -27, -21, -15].forEach(k => S.intimidad.push({ id: uid(), fecha: M.iso(t + k), notas: '' }));
+  S.perfil.anticonc = true; Object.assign(S.anti, { elegido: true, nombre: 'Anticonceptivo de ejemplo', inicio: M.iso(t - 32) });
+  for (let i = 0; i < 32; i++) if (i < 21 || i >= 28) S.anti.tomas[M.iso(t - 32 + i)] = true;
+  S.viajes.push({ id: 'v0', destino: 'Ciudad de Panamá', salida: '2027-03-02', regreso: '2027-03-15' });
+  S.viajes.push({ id: 'v1', destino: 'Jerusalén', salida: M.iso(t + 15), regreso: M.iso(t + 25) });
+}
+function guardar() { Almacen.guardar(S); }
+
+/* ---------- derivados ---------- */
+const periodos = () => M.ordenar(S.periodos);
+const ultimo = () => periodos().at(-1);
+const purifDe = id => S.purif.find(x => x.periodoId === id);
+function todasVestot() {
+  const p = periodos(); let out = [], consultas = [];
+  p.forEach((x, i) => {
+    const r = M.vestot(x, p[i - 1], S.criterios), sig = p[i + 1];
+    out = out.concat(r.vestot.filter(v => !sig || v.dia < sig.dia));
+    if (!sig) consultas = r.consultas;
+  });
+  return { vestot: out, consultas };
+}
+/* Foto de todas las fechas calculadas, para avisar qué cambió tras una edición. */
+function foto() {
+  const out = {}, p = periodos();
+  p.forEach((x, i) => {
+    const k = `Ciclo del ${x.inicio.split('-').reverse().join('/')}`;
+    if (i) out[`${x.id}|int`] = [k, 'Intervalo', `${x.dia - p[i - 1].dia + 1} días`];
+    for (const v of M.vestot(x, p[i - 1], S.criterios).vestot) { const id = `${x.id}|${v.tipo}`; const t = `${fg(v.dia)} (${v.parte === 'dia' ? 'diurna' : 'nocturna'})`; out[id] = [k, M.TIPOS[v.tipo][0], out[id] ? `${out[id][2]} y ${t}` : t]; }
+    const h = purifDe(x.id), pl = h && planDe(h);
+    if (pl?.valido) { out[`${x.id}|lim`] = [k, 'Siete días limpios', `${fg(pl.limpios[0].dia)} → ${fg(pl.limpios[6].dia)}`]; out[`${x.id}|mk`] = [k, 'Mikve', `noche del ${fg(M.rd(pl.mikve.fechaCivil))}`]; }
+  });
+  return out;
+}
+function cambios(antes) {
+  const ahora = foto(), l = [];
+  for (const id of new Set([...Object.keys(antes), ...Object.keys(ahora)])) {
+    const a = antes[id], b = ahora[id]; if (a?.[2] === b?.[2] || !a) continue;
+    l.push(`<tr><td>${a[1]}<br><small>${a[0]}</small></td><td><s>${a[2]}</s><br><b>${b ? b[2] : 'eliminada'}</b></td></tr>`);
+  }
+  return l.length ? `<h2 style="margin-top:4px">Fechas que cambiaron</h2><div class="card"><table>${l.join('')}</table></div>` : '';
+}
+const planDe = hf => { const p = S.periodos.find(x => x.id === hf.periodoId); return p && M.purificacion(p, hf, S.perfil.ciudad, S.criterios); };
+
+/* Todos los acontecimientos entre dos días hebreos (R.D.) */
+function eventos(desde, hasta) {
+  const ev = [], add = e => { if (e.dia >= desde && e.dia <= hasta) ev.push(e); };
+  for (const p of S.periodos) {
+    const n = p.fin ? M.rd(p.fin) - M.rd(p.inicio) + 1 : Math.max(1, Math.min(7, hoy() - p.dia + 1));
+    for (let i = 0; i < n; i++) add({ dia: p.dia + i, parte: i ? 'dia' : p.parte, cat: 'periodo', es: i ? `Período, día ${i + 1}` : 'Inicio del período', he: 'וסת', kind: 'reg', ref: p.id });
+  }
+  for (const v of todasVestot().vestot) add({ ...v, cat: v.tipo, es: M.TIPOS[v.tipo][0], he: M.TIPOS[v.tipo][1], kind: 'hal', vest: v });
+  for (const hf of S.purif) {
+    const pl = planDe(hf); if (!pl) continue;
+    add({ dia: M.rd(hf.fecha), parte: 'dia', cat: 'hefsek', es: 'Hefsek Tahará', he: 'הפסק טהרה', kind: 'reg' });
+    if (!pl.valido) continue;
+    for (const l of pl.limpios) add({ dia: l.dia, parte: 'dia', cat: 'limpio', es: `Día limpio ${l.n} · 2 bedikot`, he: 'שבעה נקיים', kind: 'hal', ref: hf.id, n: l.n });
+    add({ dia: pl.mikve.dia, parte: 'noche', cat: 'mikve', es: hf.mikveHecha ? 'Inmersión realizada' : 'Noche de mikve prevista', he: 'טבילה במקווה', kind: 'hal', ref: hf.id });
+  }
+  if (simActiva()) {
+    const dur = Math.round(M.estadisticas(S.periodos).promDur || 5), pl = S.anti.plan;
+    const pinta = (l, cat, es, kind) => { for (const x of l) if (x.sangrado && x.sangrado >= hoy()) for (let i = 0; i < dur; i++) add({ dia: x.sangrado + i, parte: 'dia', cat, es: i ? es + ', continúa' : es, he: 'וסת משוער', kind, centro: i === 0 }); };
+    for (const x of M.blisters(S.anti, 0, 0, 30)) { if (x.finActivas >= hoy()) add({ dia: x.finActivas, parte: 'dia', cat: 'pastilla', es: 'Última pastilla activa', he: 'גלולה', kind: 'reg' }); if (x.inicio > hoy()) add({ dia: x.inicio, parte: 'dia', cat: 'pastilla', es: 'Empezás blíster nuevo', he: 'גלולה', kind: 'reg' }); }
+    pinta(M.blisters(S.anti, 0, 0, 30), 'estimado', pl ? 'Sangrado sin cambios' : 'Sangrado estimado por blíster', 'est');
+    if (pl) pinta(M.blisters(S.anti, pl.extra, pl.k, 30, pl.inicio), 'sim', 'Sangrado en tu escenario', 'sim');
+  } else for (const e of M.estimados(S.periodos, hasta)) for (let d = e.desde; d <= e.hasta; d++) add({ dia: d, parte: 'dia', cat: 'estimado', es: d === e.inicio ? 'Período estimado' : 'Ventana estimada', he: 'וסת משוער', kind: 'est', centro: d === e.inicio });
+  return ev.sort((a, b) => a.dia - b.dia || (a.parte === 'noche' ? -1 : 1));
+}
+
+/* ---------- formato ---------- */
+const fg = n => { const g = M.greg(n); return `${DOW[g.getDay()]} ${g.getDate()} ${MESES[g.getMonth()].slice(0, 3)} ${g.getFullYear()}`; };
+const fhe = n => { const h = M.hd(n); return h.render('es').replace('º', '') + ` <span class="he">· ${h.renderGematriya()}</span>`; };
+const onaTxt = p => p === 'dia' ? bi('Oná diurna', 'עונת יום') : bi('Oná nocturna', 'עונת לילה');
+const cuando = e => `${e.parte === 'noche' ? 'Noche previa al ' : ''}${fg(e.dia)} · ${fhe(e.dia)}`;
+const faltan = n => { const d = n - hoy(); return d === 0 ? 'hoy' : d === 1 ? 'mañana' : d > 0 ? `en ${d} días` : `hace ${-d} días`; };
+const KIND = { sim: '<span class="tag sim">Simulación, no es un cálculo halájico</span>', hal: '<span class="tag hal">Cálculo halájico</span>', est: '<span class="tag est">Estimación, no halájica</span>', reg: '<span class="tag">Registrado</span>' };
+const civil = e => e.parte === 'noche' ? e.dia - 1 : e.dia;
+const itemEv = e => `<div class="item" data-a="dia" data-v="${e.dia}"><i class="dot" style="background:var(--c-${e.cat})"></i><div><b>${e.es}</b> ${he(e.he)}<br><small>${cuando(e)}</small><br>${KIND[e.kind]}</div><small>${faltan(civil(e))}</small></div>`;
+const validado = () => S.criterios.validadoPor ? `<small>Criterios revisados por ${esc(S.criterios.validadoPor)} (${esc(S.criterios.validadoFecha)}), según registraste.</small>` : `<div class="warn">Criterios <b>sin validar</b> por una autoridad halájica. No uses estas fechas como definitivas. <button class="link" data-a="ir" data-v="ajustes">Revisar criterios</button></div>`;
+
+function estadoActual() {
+  const p = ultimo(), t = hoy();
+  if (!p) return ['Sin registros todavía', 'Registrá tu primer período para empezar.', 'periodo'];
+  const hf = purifDe(p.id);
+  if (!hf) return t <= p.dia + S.criterios.minDias - 1 ? [`Período — día ${Math.max(1, t - p.dia + 1)}`, `Hefsek Tahará posible desde el día ${S.criterios.minDias}: ${fg(p.dia + S.criterios.minDias - 1)}.`, 'periodo'] : ['Falta registrar el Hefsek Tahará', 'Cuando lo realices, cargalo en tu ficha.', 'hefsek'];
+  const pl = planDe(hf);
+  if (!pl.valido) return ['Hefsek a consultar', 'No se inició el conteo.', 'hefsek'];
+  if (hf.mikveHecha) return ['Inmersión realizada', 'Los próximos días a observar figuran abajo.', 'mikve'];
+  const n = t - M.rd(hf.fecha);
+  if (n <= 0) return ['Hefsek Tahará registrado', 'Mañana comienza el primer día limpio.', 'hefsek'];
+  if (n <= 7) return [`Siete días limpios — día ${n}`, `Mikve prevista la noche del ${fg(M.rd(pl.mikve.fechaCivil))}, desde las ${pl.mikve.tzeit}.`, 'limpio'];
+  return ['Inmersión pendiente de marcar', 'El conteo terminó. Marcala en tu ficha cuando la realices.', 'mikve'];
+}
+
+/* ---------- vistas ---------- */
+function vInicio() {
+  const t = hoy(), ev = eventos(t, t + 60), [tit, sub] = estadoActual(), p = ultimo();
+  const est = M.estimados(S.periodos, t + 90).find(e => e.inicio >= t);
+  const sep = ev.find(e => e.vest), mk = ev.find(e => e.cat === 'mikve' && !/realizada/.test(e.es));
+  let bed = 'Sin bedikot pendientes';
+  for (const hf of S.purif) { const pl = planDe(hf); if (!pl?.valido || hf.mikveHecha) continue;
+    for (const l of pl.limpios) { if (l.dia < t) continue; const b = hf.bedikot[l.n] || {}; const k = ['m', 't'].find(k => !b[k] || b[k].estado === 'pendiente'); if (k) { bed = `${k === 'm' ? 'Mañana' : 'Tarde'} del día ${l.n} (${faltan(l.dia)})`; break; } } }
+  const vb = ev.find(e => e.vest?.bedika && !S.cumpl[e.vest.id]?.bedika); if (bed === 'Sin bedikot pendientes' && vb) bed = `Por ${vb.es} (${faltan(vb.dia)})`;
+  const z = M.zmanim(hoyCivil(), S.perfil.ciudad);
+  const prox = ev.filter(e => e.cat !== 'limpio' && (e.cat !== 'periodo') && (e.cat !== 'estimado' || e.centro)).slice(0, 7);
+  const kpi = (k, v, a) => `<div class="card kpi" ${a || ''}><h3>${k}</h3><p>${v}</p></div>`;
+  const pe = ev.find(e => e.cat === (S.anti.plan && simActiva() ? 'sim' : 'estimado') && e.centro);
+  return `<div class="hero"><p class="sobre">${fg(t)} · ${fhe(horaAhora() >= z.shkia ? t + 1 : t)}</p><h1>${tit}</h1><p>${sub}</p>
+  <div class="row">${p ? '<button class="claro" data-a="abrirFicha">Abrir ficha</button>' : ''}<button class="borde" data-a="nuevoPeriodo">Registrar período</button></div></div>
+  <p class="lugar">${lugarTxt()}<br>Sol ${z.netz} – ${z.shkia} · estrellas ${z.tzeit}</p>
+  ${recordatoriosHoy()}${S.anti.elegido ? '' : preguntaPastillas()}
+  <div class="grid kpis">
+  ${kpi('Próxima separación', sep ? `${fg(civil(sep))} · ${sep.es} · ${faltan(civil(sep))}${sep.parte === 'noche' ? ' · por la noche' : ''}` : 'Sin fecha')}
+  ${kpi('Próxima bediká', bed)}
+  ${kpi('Próxima mikve', mk ? `${fg(mk.dia - 1)} a la noche · ${faltan(mk.dia - 1)}` : 'Sin fecha')}
+  ${kpi('Próximo período', pe ? `${fg(pe.dia)} · ${faltan(pe.dia)} · estimado` : 'Faltan datos', 'data-a="ir" data-v="planificar"')}
+  </div>
+  ${simActiva() ? '<button class="pri ancho" data-a="irAjuste">Agregar o sacar pastillas</button>' : ''}
+  <div class="two" style="margin-top:14px"><div class="card">${mes(cur, true)}<button class="link" data-a="ir" data-v="calendario">Abrir calendario completo</button></div>
+  <div class="card"><h3>Lo que viene</h3>${prox.map(itemEv).join('') || '<p class="muted">Sin fechas próximas.</p>'}</div></div>`;
+}
+const lugarTxt = () => S.perfil.ubicAuto ? (ubicEstado === 'gps' ? 'Tu ubicación actual' : `${esc(S.perfil.ciudad)} · según la zona horaria del teléfono`) : `${esc(S.perfil.ciudad)} · elegida a mano`;
+const preguntaPastillas = () => `<div class="card"><h3>¿Tomás pastillas anticonceptivas?</h3><p class="muted">Según tu respuesta, la app muestra unas opciones u otras.</p><div class="row" style="margin-top:8px"><button class="pri" data-a="pastillas" data-v="si">Sí, tomo</button><button data-a="pastillas" data-v="no">No tomo</button></div></div>`;
+function recordatoriosHoy() {
+  const t = hoy(), R = S.recordatorios, l = [];
+  for (const e of eventos(t, t + 2)) {
+    if (civil(e) < t || civil(e) > t + 1) continue;
+    const k = e.vest ? (R.separacion.on && R[e.cat]?.on !== false ? e.cat : null) : e.cat === 'limpio' ? (R.limpios.on ? 'limpios' : null) : (R[e.cat]?.on && (e.cat !== 'estimado' || e.centro) ? e.cat : null);
+    if (k) l.push(`${civil(e) === t ? 'Hoy' : 'Mañana'} a las ${R[k]?.hora || '18:00'}: tenés un recordatorio`);
+  }
+  if (R.pastilla.on && simActiva() && !S.anti.tomas[hoyCivil()]) { const b = M.blisters(S.anti, 0, null, 40).filter(x => x.inicio <= t).at(-1); if (b && t <= b.finActivas) l.push(`Hoy a las ${S.anti.hora}: tenés un recordatorio`); }
+  return l.length ? `<div class="warn">${[...new Set(l)].join('<br>')}. <button class="link" data-a="dia" data-v="${t}">Ver detalle</button></div>` : '';
+}
+
+const mesInfo = c => { const [y, m] = c.split('-').map(Number); return { y, m, ini: M.rd(`${c}-01`), n: new Date(y, m, 0).getDate() }; };
+function celda(d, ev, out) {
+  const g = M.greg(d), h = M.hd(d), es = ev.filter(e => e.dia === d);
+  const cls = ['periodo', 'mikve', 'limpio', 'estimado'].find(c => es.some(e => e.cat === c)) || '';
+  const viaje = S.viajes.some(v => d >= M.rd(v.salida) && d <= M.rd(v.regreso));
+  const dots = parte => [...new Set(es.filter(e => e.parte === parte || (parte === 'dia' && ['periodo', 'limpio', 'estimado'].includes(e.cat))).map(e => e.cat))].filter(c => parte === 'dia' || !['limpio', 'estimado'].includes(c)).map(c => `<i style="background:var(--c-${c})"></i>`).join('');
+  return `<button class="day ${cls} ${out ? 'out' : ''} ${d === hoy() ? 'today' : ''} ${viaje ? 'viaje' : ''}" data-a="dia" data-v="${d}" aria-label="${fg(d)}"><span class="top"><span class="g">${g.getDate()}</span><span class="h">${h.getDate()}</span></span><span class="on-n" title="Oná nocturna"><span class="dots">${dots('noche')}</span></span><span class="on-d" title="Oná diurna"><span class="dots">${dots('dia')}</span></span></button>`;
+}
+function rejilla(desde, dias, ev, fuera) {
+  return `<div class="cal">${DOW.map(d => `<div class="dow">${d}</div>`).join('')}${Array.from({ length: dias }, (_, i) => celda(desde + i, ev, fuera?.(desde + i))).join('')}</div>`;
+}
+function mes(c, mini) {
+  const { y, m, ini, n } = mesInfo(c), off = M.greg(ini).getDay(), total = Math.ceil((off + n) / 7) * 7, d0 = ini - off;
+  const ha = M.hd(ini), hb = M.hd(ini + n - 1);
+  return `<div class="row between"><button data-a="nav" data-v="-1" aria-label="Anterior">‹</button><div style="text-align:center"><h3>${MESES[m - 1]} ${y}</h3><small>${ha.getMonthName()} – ${hb.getMonthName()} ${hb.getFullYear()}</small></div><button data-a="nav" data-v="1" aria-label="Siguiente">›</button></div>
+  <div style="margin-top:8px">${rejilla(d0, total, eventos(d0, d0 + total), d => d < ini || d >= ini + n)}</div>${mini ? '' : leyenda()}`;
+}
+const leyenda = () => `<div class="legend">${[['periodo','Período'],['estimado','Estimado'],['haflaga','HaFlagá'],['jodesh','HaJodesh'],['beinonit','HaBenonit'],['orzarua','Or Zarúa'],['hefsek','Hefsek'],['limpio','Días limpios y bedikot'],['mikve','Mikve'],['sim','Simulado'],['pastilla','Pastillas: empezar y frenar'],['viaje','Viaje (línea inferior)']].map(([c, t]) => `<span><i style="background:var(--c-${c})"></i>${t}</span>`).join('')}</div>`;
+function vCalendario() {
+  let cuerpo = '';
+  if (modoCal === 'mes') cuerpo = mes(cur);
+  if (modoCal === 'semana') { const d0 = sel - M.greg(sel).getDay(), ev = eventos(d0, d0 + 6);
+    cuerpo = `<div class="row between"><button data-a="sem" data-v="-7">‹</button><h3>Semana del ${fg(d0)}</h3><button data-a="sem" data-v="7">›</button></div>${rejilla(d0, 7, ev)}
+    ${Array.from({ length: 7 }, (_, i) => { const d = d0 + i, es = ev.filter(e => e.dia === d); const z = M.zmanim(M.iso(d), S.perfil.ciudad); return `<h3 style="margin-top:14px">${fg(d)}</h3><small>${fhe(d)}<br>sol ${z.netz} – ${z.shkia} · estrellas ${z.tzeit}</small>${es.map(itemEv).join('') || '<p class="muted">Sin anotaciones.</p>'}`; }).join('')}`; }
+  if (modoCal === 'agenda') { const ev = eventos(hoy() - 7, hoy() + 120).filter(e => e.cat !== 'estimado' || e.centro); cuerpo = `<h3>Agenda</h3>${ev.map(itemEv).join('')}`; }
+  if (modoCal === 'año') { const y = +cur.slice(0, 4);
+    cuerpo = `<div class="row between"><button data-a="anio" data-v="-1">‹</button><h3>${y}</h3><button data-a="anio" data-v="1">›</button></div><div class="year">${MESES.map((nom, i) => { const c = `${y}-${String(i + 1).padStart(2, '0')}`, { ini, n } = mesInfo(c), ev = eventos(ini, ini + n - 1);
+      return `<div data-a="mesDe" data-v="${c}" style="cursor:pointer"><b>${nom}</b><div class="mini">${'<span></span>'.repeat(M.greg(ini).getDay())}${Array.from({ length: n }, (_, k) => { const e = ev.filter(e => e.dia === ini + k), x = ['mikve','periodo','haflaga','jodesh','beinonit','hefsek','limpio','estimado'].find(c => e.some(z => z.cat === c)); return `<span style="${x ? `background:var(--c-${x});color:#fff` : ''}">${k + 1}</span>`; }).join('')}</div></div>`; }).join('')}</div>${leyenda()}`; }
+  return `<h1>Calendario ${he('לוח')}</h1><div class="row" style="margin:10px 0">${['mes','semana','agenda','año'].map(x => `<button class="${modoCal === x ? 'on' : ''}" data-a="modo" data-v="${x}">${x[0].toUpperCase() + x.slice(1)}</button>`).join('')}</div><div class="card">${cuerpo}</div>`;
+}
+
+const diaSem = n => ['Domingo','Lunes','Martes','Miércoles','Jueves','Viernes','Sábado'][M.greg(n).getDay()];
+const fgc = n => { const g = M.greg(n); return `${g.getDate()}/${g.getMonth() + 1}/${g.getFullYear()}`; };
+const dato = (k, v) => `<div class="dato"><span>${k}</span><b>${v}</b></div>`;
+const periodoFicha = () => S.periodos.find(x => x.id === fichaId) || ultimo();
+
+function vFicha() {
+  const p = periodoFicha();
+  if (!p) return `<h1>Ficha del ciclo</h1><div class="card"><p>Registrá el inicio del período y la ficha se crea sola.</p><button class="pri" data-a="nuevoPeriodo">Registrar período</button></div>`;
+  const l = periodos(), i = l.findIndex(x => x.id === p.id), q = l[i - 1], hf = purifDe(p.id), pl = hf && planDe(hf), t = hoy();
+  const r = M.vestot(p, q, S.criterios);
+  let out = `<div class="row between"><button data-a="pasar" data-v="-1" ${i ? '' : 'disabled'}>‹ Anterior</button><small>Ficha ${i + 1} de ${l.length}</small><button data-a="pasar" data-v="1" ${i < l.length - 1 ? '' : 'disabled'}>Siguiente ›</button></div>
+  <h1 style="margin-top:10px">Ficha del ${fgc(M.rd(p.inicio))}</h1>
+  <section class="hoja"><div class="titulo"><span>Período ${he('וסת')}</span><button class="link" data-a="editPeriodo" data-v="${p.id}">Editar</button></div>
+  ${dato('Fecha gregoriana', `${diaSem(M.rd(p.inicio))} ${fgc(M.rd(p.inicio))}`)}${dato('Fecha hebrea', fhe(p.dia))}${dato('Oná', p.parte === 'dia' ? bi('Diurna', 'עונת יום') : bi('Nocturna', 'עונת לילה'))}${dato('Hora', p.hora ? esc(p.hora) : '—')}${dato('Intervalo desde el anterior', q ? `${p.dia - q.dia + 1} días` : '—')}${p.notas ? dato('Notas', esc(p.notas)) : ''}</section>`;
+
+  const ref = p.dia + S.criterios.minDias - 1;
+  out += `<section class="hoja"><div class="titulo"><span>Hefsek Tahará ${he('הפסק טהרה')}</span><button class="link" data-a="hefsek">${hf ? 'Editar' : 'Completar'}</button></div>
+  ${dato('Referencia configurada', `día ${S.criterios.minDias} · ${fgc(ref)}`)}
+  ${hf ? dato('Fecha gregoriana', `${diaSem(M.rd(hf.fecha))} ${fgc(M.rd(hf.fecha))}`) + dato('Fecha hebrea', fhe(M.rd(hf.fecha))) + dato('Día del período', pl.diaFlujo) + dato('Hora y resultado', `${esc(hf.hora)} · ${{ limpio: 'limpio', duda: 'para consultar', no: 'no limpio' }[hf.resultado]}`) + (hf.notas ? dato('Notas', esc(hf.notas)) : '') : '<p class="muted">Pendiente. Al completarlo se crean los siete días limpios.</p>'}
+  ${pl ? pl.avisos.map(a => `<div class="warn">${a}</div>`).join('') : ''}</section>`;
+
+  if (pl?.valido) {
+    const celdaB = (b, n, k) => { const x = b[k] || { estado: 'pendiente' }; const ic = x.res === 'consulta' ? '?' : x.estado === 'hecha' ? '✓' : x.estado === 'omitida' ? '✕' : '○'; return `<button class="bed ${x.res === 'consulta' ? 'consulta' : x.estado}" data-a="bedika" data-v="${n}|${k}" aria-label="Día ${n}, ${k === 'm' ? 'mañana' : 'tarde'}: ${x.estado}">${ic}</button>`; };
+    out += `<section class="hoja"><div class="titulo"><span>Siete días limpios ${he('שבעה נקיים')}</span><button class="link" data-a="borrarHefsek">Anular conteo</button></div>
+    <table class="siete"><tr><th>Día</th><th>Fecha</th><th>Mañana<br>${he('שחרית')}</th><th>Tarde<br>${he('ערבית')}</th><th>Obs.</th></tr>${pl.limpios.map(li => { const b = hf.bedikot[li.n] || {}; return `<tr class="${li.dia === t ? 'hoy' : ''}"><td><b>${li.n}</b></td><td>${diaSem(li.dia).slice(0, 3)} ${M.greg(li.dia).getDate()}/${M.greg(li.dia).getMonth() + 1}<br><small>${M.hd(li.dia).getDate()} ${M.hd(li.dia).getMonthName()}</small></td><td>${celdaB(b, li.n, 'm')}</td><td>${celdaB(b, li.n, 't')}</td><td><button class="bed" data-a="obs" data-v="${li.n}" aria-label="Observaciones">${b.obs ? '•••' : '+'}</button></td></tr>`; }).join('')}</table>
+    <small>✓ realizada · ○ pendiente · ✕ omitida · ? marcada para consultar. Mañana: después de la salida del sol. Tarde: antes de la puesta.</small>
+    ${pl.limpios.filter(li => hf.bedikot[li.n]?.obs).map(li => `<p><small>Día ${li.n}: ${esc(hf.bedikot[li.n].obs)}</small></p>`).join('')}</section>`;
+    const m = pl.mikve;
+    out += `<section class="hoja"><div class="titulo"><span>Mikve ${he('מקווה')}</span><button class="link" data-a="mikveEdit">Hora y notas</button></div>
+    ${dato('Fecha gregoriana', `Noche del ${diaSem(M.rd(m.fechaCivil))} ${fgc(M.rd(m.fechaCivil))}`)}${dato('Fecha hebrea', fhe(m.dia))}${dato('Salida de las estrellas', m.tzeit)}${hf.mikveHora ? dato('Hora elegida', esc(hf.mikveHora)) : ''}${dato('Estado', hf.mikveHecha ? '✓ Realizada' : 'Pendiente')}${hf.mikveNotas ? dato('Notas', esc(hf.mikveNotas)) : ''}
+    <button class="${hf.mikveHecha ? '' : 'pri'}" data-a="mikveHecha">${hf.mikveHecha ? 'Volver a pendiente' : 'Marcar realizada'}</button></section>`;
+  }
+
+  const sig = l[i + 1];
+  out += `<h2>Fechas para anticipar ${he('ימי פרישה')}</h2><small>Seguimiento: mujer ${S.criterios.seguimiento} · <button class="link" data-a="ir" data-v="ajustes">configurar</button>${sig ? ' · ya hay un período posterior: estas fechas quedan como historial' : ''}</small>${r.consultas.map(c => `<div class="warn">${c}</div>`).join('')}`;
+  if (S.criterios.haflaga === 'manual' && S.criterios.seguimiento === 'irregular') out += `<p><button data-a="manualHaflaga">Cargar fecha de HaFlagá</button></p>`;
+  out += r.vestot.map(v => { const c = S.cumpl[v.id] || {}; return `<section class="hoja"><div class="titulo"><span><i class="dot" style="background:var(--c-${v.tipo})"></i> ${M.TIPOS[v.tipo][0]} ${he(M.TIPOS[v.tipo][1])}</span></div>
+    ${v.intervalo && v.tipo === 'haflaga' ? dato('Intervalo', `${v.intervalo} días`) : ''}${dato('Día de la semana', diaSem(v.dia))}${dato('Fecha gregoriana', fgc(v.dia))}${dato('Fecha hebrea', fhe(v.dia))}${dato('Oná', v.parte === 'dia' ? 'Diurna' : 'Nocturna (empieza la tarde anterior)')}
+    <details><summary>¿Cómo se calculó?</summary>${v.regla}<br>${v.datos}<br>${v.criterio}</details>
+    <div class="row" style="margin-top:8px"><button class="${c.sep ? 'on' : ''}" data-a="cumpl" data-v="${v.id}|sep">${c.sep ? '✓ Separación anotada' : 'Anotar separación'}</button>${v.bedika ? `<button class="${c.bedika ? 'on' : ''}" data-a="cumpl" data-v="${v.id}|bedika">${c.bedika ? '✓ Bediká hecha' : 'Bediká pendiente'}</button>` : ''}</div></section>`; }).join('');
+  return out + `<p><small>Esta ficha registra y calcula fechas según tu configuración. No interpreta situaciones ni reemplaza una consulta.</small></p>`;
+}
+
+function vHistorial() {
+  const p = periodos(), e = M.estadisticas(S.periodos);
+  const st = (k, v, sobre) => `<div class="card stat"><b>${v ?? '—'}</b><small>${k}<br><span>${sobre}</span></small></div>`;
+  const ni = Math.min(6, e.intervalos.length), nd = p.filter(x => x.fin).length;
+  const sobreI = ni ? `Sobre ${ni} intervalo${ni > 1 ? 's' : ''} (últimos ${ni + 1} períodos)` : 'Faltan períodos';
+  return `<h1>Historial</h1><p class="muted">${p.length} períodos registrados</p><div class="row" style="margin:10px 0"><button class="pri" data-a="nuevoPeriodo">Registrar período</button></div>
+  <div class="grid">${st('Días entre inicios, promedio', e.promCiclo, sobreI)}${st('Variación, mínimo y máximo', e.min ? `${e.min}–${e.max}` : null, sobreI)}${st('Días de duración, promedio', e.promDur, `Sobre ${nd} períodos con fin anotado`)}</div>
+  <div class="card" style="margin-top:12px">${p.map((x, i) => { const h = purifDe(x.id), pl = h && planDe(h); return `<div class="item" data-a="ficha" data-v="${x.id}"><div><b>${diaSem(M.rd(x.inicio))} ${fgc(M.rd(x.inicio))}</b> · ${x.parte === 'dia' ? 'día' : 'noche'}<br><small>${fhe(x.dia)}</small><br><small>Intervalo: ${i ? x.dia - p[i - 1].dia + 1 + ' días' : '—'} · Duración: ${x.fin ? M.rd(x.fin) - M.rd(x.inicio) + 1 + ' días' : '—'} · Mikve: ${pl?.valido ? fgc(M.rd(pl.mikve.fechaCivil)) + (h.mikveHecha ? ' ✓' : '') : '—'}</small></div><small>Ver ficha ›</small></div>`; }).reverse().join('') || 'Sin registros.'}</div>
+  <small>El intervalo cuenta ambos días de inicio; el promedio es informativo.</small>`;
+}
+
+/* ---------- anticonceptivos (organización y simulación) ---------- */
+const simActiva = () => S.perfil.anticonc && S.anti.inicio;
+const AVISO = '<div class="warn">Es una cuenta de calendario, no una indicación médica. Antes de cambiar la toma hablá con tu médico. El sangrado puede aparecer en otra fecha, incluso durante el viaje.</div>';
+const largoSang = () => Math.round(M.estadisticas(S.periodos).promDur || 5);
+const blisterHoy = () => Math.max(0, M.blisters(S.anti, 0, 0, 60).filter(b => b.inicio <= hoy()).length - 1);
+
+/* Blíster en curso (o el primero, si todavía no empezó) y los límites para ajustarlo. */
+function actual() {
+  const a = S.anti, t = hoy(), l = M.blisters(a, 0, 0, 60), b = l.filter(x => x.inicio <= t).at(-1) || l[0];
+  const dia = t - b.inicio + 1;
+  return { l, b, dia, minimo: Math.max(1, dia), abierto: t <= b.finActivas };
+}
+/* Blísters que todavía se pueden ajustar (el actual y los próximos) y el elegido. */
+function ajustables() {
+  const { l } = actual(), lista = l.filter(x => x.finActivas >= hoy()).slice(0, 6);
+  const x = lista.find(x => x.i === bSel) || lista[0];
+  return { lista, x, minimo: Math.max(1, hoy() - x.inicio + 1) };
+}
+function ajustar(activos, indice) {
+  if (indice !== undefined) bSel = indice;
+  const a = S.anti, { x, minimo } = ajustables();
+  const n = Math.max(minimo, Math.min(120, activos)), extra = n - Number(a.activos);
+  if (extra) a.ajustes[x.i] = extra; else delete a.ajustes[x.i];
+  a.deshacer = null;
+  a.plan = null; plan_ = null; guardar(); pintar();
+}
+
+function tarjetaAjuste() {
+  const a = S.anti, t = hoy(), { lista, x } = ajustables();
+  const sinEste = M.blisters({ ...a, ajustes: { ...a.ajustes, [x.i]: 0 } }, 0, 0, x.i + 1)[x.i];
+  return `<div class="card" style="margin-top:12px" id="ajuste"><h3>Agregar o sacar pastillas</h3><p class="muted">1. Elegí qué mes querés cambiar</p>
+  <div class="meses">${lista.map(y => `<button class="${y.i === x.i ? 'on' : ''}" data-a="elegirMes" data-v="${y.i}">${y.inicio <= t ? 'Este blíster' : 'El de ' + MESES[M.greg(y.sangrado || y.inicio).getMonth()]}<small>${y.sangrado ? `vendría el ${M.greg(y.sangrado).getDate()}/${M.greg(y.sangrado).getMonth() + 1}` : `desde ${fgc(y.inicio)}`}</small></button>`).join('')}</div>
+  <p class="muted">2. Sumá o restá pastillas activas</p>
+  <div class="paso"><button data-a="masmenos" data-v="-1" aria-label="Sacar una">−</button><div><b>${x.activos}</b><small>activas</small></div><button data-a="masmenos" data-v="1" aria-label="Agregar una">+</button></div>
+  <div class="row centro"><button data-a="masmenos" data-v="-7">Sacar 7</button><button data-a="masmenos" data-v="7">Agregar 7</button>${x.ajuste ? `<button data-a="sinAjuste">Volver a ${a.activos}</button>` : ''}</div>
+  ${x.ajuste ? `<p class="efecto">${x.ajuste > 0 ? 'Agregaste ' + x.ajuste : 'Sacaste ' + -x.ajuste}. ${x.pausa ? `El sangrado pasa del <s>${fgc(sinEste.sangrado)}</s> al <b>${fgc(x.sangrado)}</b>.` : ''}</p>` : ''}
+  ${dato('Última activa', fg(x.finActivas))}${x.pausa ? dato('Te vendría aprox.', fg(x.sangrado)) : ''}${dato('Blíster siguiente', fg(x.inicio + x.activos + x.pausa))}
+  <div class="warn">Esto anota lo que decidiste; no es una recomendación. Agregar o sacar pastillas puede cambiar el sangrado y la protección: hablalo antes con tu médico.${a.tipo !== 'combinada' ? ' Con tu tipo de pastilla, consultalo sí o sí.' : ''}</div></div>`;
+}
+
+function vAnti() {
+  const a = S.anti, t = hoy();
+  if (!a.elegido) return `<h1>Anticonceptivos</h1>${preguntaPastillas()}`;
+  if (!S.perfil.anticonc) return `<h1>Anticonceptivos</h1><div class="card"><h3>No tomo pastillas</h3><p>Los próximos períodos se estiman con tu historial y no hay nada que modificar.</p><div class="row"><button data-a="ir" data-v="planificar">Ver próximos períodos</button><button data-a="pastillas" data-v="si">Ahora sí tomo</button></div></div>`;
+  if (!a.inicio) return `<h1>Mis pastillas</h1><div class="card"><h3>¿Cuándo empezaste el blíster?</h3><div class="row"><button class="pri" data-a="empiezoHoy">Empecé hoy</button><button data-a="editAnti">Otra fecha</button></div></div>`;
+  const { l, b, dia, abierto } = actual(), total = b.activos + b.pausa, hk = M.iso(t), tomada = a.tomas[hk] === true;
+  const empezado = t >= b.inicio, titulo = !empezado ? `Empezás el ${fgc(b.inicio)}` : abierto ? `Día ${dia} de ${b.activos}` : `Descanso, día ${dia - b.activos} de ${b.pausa}`;
+  let out = `<h1>Mis pastillas</h1>
+  <div class="hero"><p class="sobre">${esc(a.nombre || 'Blíster actual')} · desde el ${fgc(b.inicio)}</p><h1>${titulo}</h1>
+  ${empezado && abierto ? `<div class="row"><button class="${tomada ? 'borde' : 'claro'}" data-a="tomaHoy">${tomada ? '✓ Tomada hoy (deshacer)' : 'Tomé la de hoy · ' + esc(a.hora)}</button></div>` : ''}</div>
+
+  ${tarjetaAjuste()}
+
+  <div class="card"><h3>Tu blíster</h3><small>Tocá cualquier pastilla.</small><div class="pastillas">${Array.from({ length: total }, (_, i) => { const d = b.inicio + i, v = a.tomas[M.iso(d)]; return `<button class="${v === 'olv' ? 'olv' : v ? 'on' : ''} ${i >= b.activos ? 'placebo' : ''} ${d === t ? 'hoy' : ''}" data-a="pastilla" data-v="${d}" aria-label="Día ${i + 1}, ${fg(d)}">${v === 'olv' ? '✕' : i + 1}</button>`; }).join('')}</div>
+  <small>Negra: tomada · ✕ olvidada · punteada: descanso o placebo</small>
+  ${Object.entries(a.tomas).some(([k, v]) => v === 'olv' && M.rd(k) >= b.inicio) ? '<div class="warn">Marcaste una toma olvidada. Revisá el prospecto o consultá a tu médico.</div>' : ''}</div>`;
+
+  const previos = l.filter(x => x.i < b.i).slice(-6).reverse();
+  if (previos.length) out += `<div class="card"><h3>Blísters anteriores</h3><table>${previos.map(x => `<tr><td>${fgc(x.inicio)} – ${fgc(x.inicio + x.activos + x.pausa - 1)}</td><td>${Array.from({ length: x.activos }, (_, i) => a.tomas[M.iso(x.inicio + i)]).filter(v => v === true).length}/${x.activos}</td></tr>`).join('')}</table></div>`;
+  return out + `<div class="row"><button class="pri" data-a="ir" data-v="planificar">Planificar un viaje</button><button data-a="editAnti">Editar mis datos</button><button class="link" data-a="pastillas" data-v="no">Ya no tomo pastillas</button></div>`;
+}
+function fichaPastilla(d) {
+  const a = S.anti, t = hoy(), { b, abierto } = actual(), n = d - b.inicio + 1, v = a.tomas[M.iso(d)];
+  const op = (val, txt) => `<button class="${(v === true ? 'si' : v || '') === val ? 'on' : ''}" data-a="marcar" data-v="${d}|${val}">${txt}</button>`;
+  hoja(`<h2 style="margin-top:4px">Pastilla ${n}</h2><p>${fg(d)} · ${n > b.activos ? 'descanso o placebo' : 'activa'}</p>
+  ${d <= t ? `<div class="opciones">${op('si', 'La tomé')}${op('olv', 'Me la olvidé')}${op('', 'Sin marcar')}</div>` : '<p class="muted">Todavía no llegó ese día.</p>'}
+  ${abierto && d >= t && n !== b.activos ? `<div class="opciones"><button data-a="hastaAca" data-v="${n}">${n > b.activos ? `Agregar pastillas hasta este día (${n} activas)` : `Sacar pastillas: cortar acá (${n} activas)`}</button></div><small>Conversalo antes con tu médico.</small>` : ''}`);
+}
+
+function proximos() {
+  const t = hoy(), a = S.anti;
+  if (simActiva()) {
+    const pl = a.plan, base = M.blisters(a, 0, 0, 60), sim = pl ? M.blisters(a, pl.extra, pl.k, 60, pl.inicio) : null;
+    const f = l => l.filter(b => b.sangrado && b.sangrado >= t).slice(0, 6);
+    if (!+a.pausa) return '<p>Con toma continua no hay un sangrado programado para estimar.</p>';
+    return `<table><tr><th></th><th>Sin cambios</th>${pl ? '<th>Tu escenario</th>' : ''}</tr>${f(base).map((b, i) => `<tr><td>${i + 1}</td><td>${fg(b.sangrado)}</td>${pl ? `<td><b>${f(sim)[i] ? fg(f(sim)[i].sangrado) : '—'}</b></td>` : ''}</tr>`).join('')}</table><small>Según tu blíster.</small>`;
+  }
+  const l = M.estimados(S.periodos, t + 220).filter(e => e.inicio >= t).slice(0, 6), e = M.estadisticas(S.periodos), n = Math.min(6, e.intervalos.length);
+  return l.length ? `<table><tr><th></th><th>Fecha estimada</th><th>Puede empezar entre</th></tr>${l.map((x, i) => { const m = Math.max(1, Math.ceil((e.max - e.min) / 2)); return `<tr><td>${i + 1}</td><td><b>${fg(x.inicio)}</b></td><td>${fgc(x.inicio - m)} y ${fgc(x.inicio + m)}</td></tr>`; }).join('')}</table><small>Sobre tus últimos ${n + 1} períodos. Cuanto más lejos, menos preciso.</small>` : '<p>Hacen falta al menos dos períodos registrados.</p>';
+}
+
+/* Plan para que todo el proceso (sangrado, Hefsek, siete días limpios y mikve) quede fuera del viaje. */
+const diaHefsek = () => Math.max(Number(S.criterios.minDias), largoSang());
+const MINIMO_ACTIVAS = 14;
+function calcularPlan(desde, hasta, margen, modo = plan_?.modo || 'todas') {
+  plan_ = { desde, hasta, margen, modo, cambios: {} };
+  if (hasta < desde || M.rd(desde) <= hoy()) { plan_.error = 'Elegí una salida posterior a hoy y un regreso posterior a la salida.'; return; }
+  const [d, h, largo] = rangoPlan();
+  plan_.necesario = choques(S.anti.ajustes).length > 0;
+  plan_.opciones = plan_.necesario ? M.opciones(S.anti, blisterHoy(), d, h, largo, hoy(), MINIMO_ACTIVAS) : [];
+  elegirModo(modo);
+}
+const rangoPlan = () => [M.rd(plan_.desde), M.rd(plan_.hasta) + plan_.margen, diaHefsek() + 7 + plan_.margen];
+function choques(aj) {
+  const [d, h, largo] = rangoPlan();
+  return M.blisters({ ...S.anti, ajustes: aj }, 0, 0, 60).filter(b => b.sangrado && b.sangrado <= h && b.sangrado + largo - 1 >= d);
+}
+const visibles = () => { const l = plan_.opciones.filter(o => plan_.modo === 'sacar' ? o.total < 0 : plan_.modo === 'agregar' ? o.total > 0 : true); const cortas = l.filter(o => Math.abs(o.total) <= 28); return (cortas.length ? cortas : l).slice(0, 4); };
+function elegirModo(modo) {
+  plan_.modo = modo; plan_.cambios = {};
+  if (modo !== 'mano') { const o = visibles()[0]; plan_.sel = 0; if (o) plan_.cambios = { ...o.cambios }; }
+}
+const ajustesPlan = () => { const aj = { ...S.anti.ajustes }; for (const [k, n] of Object.entries(plan_.cambios)) aj[k] = (Number(aj[k]) || 0) + n; return aj; };
+const verboPlan = n => `${n > 0 ? 'Agregar' : 'Sacar'} ${Math.abs(n)} ${Math.abs(n) === 1 ? 'pastilla' : 'pastillas'}`;
+function cronograma(aj) {
+  const h = diaHefsek(), hasta = M.rd(plan_.hasta), t = hoy(), out = [];
+  for (const b of M.blisters({ ...S.anti, ajustes: aj }, 0, 0, 60)) {
+    if (b.inicio + b.activos + b.pausa <= t) continue;
+    const s = b.sangrado, hef = s + h - 1, mk = hef + 7, extra = b.ajuste;
+    out.push(`<div class="mesplan ${extra ? 'cambia' : ''}"><h3>Blíster del ${fgc(b.inicio)}</h3>
+    ${dato(b.inicio > t ? 'Empezás a tomar' : 'Empezaste', fg(b.inicio))}${dato('Cantidad de activas', `${b.activos}${extra ? ` <span class="tag sim">${extra > 0 ? '+' + extra : extra}</span>` : ''}`)}${dato('Última activa: después frenás', fg(b.finActivas))}${dato('Sin activas', `${fgc(b.finActivas + 1)} al ${fgc(b.finActivas + b.pausa)}`)}
+    <p class="sub">Estimado</p>${dato('Sangrado', fg(s))}${dato('Hefsek Tahará', fg(hef))}${dato('Siete días limpios', `${fgc(hef + 1)} al ${fgc(hef + 7)}`)}${dato('Mikve', `noche del ${fg(mk)}`)}</div>`);
+    if (s > hasta) break;
+  }
+  return out.join('');
+}
+/* Sacar pastillas solo acorta el ciclo: si el viaje más los días previos no entran entre dos sangrados, no puede alcanzar. */
+function porQueNoSacar() {
+  const [d, h, largo] = rangoPlan(), hacen = h + 1 - d + largo, ciclo = Number(S.anti.activos) + Number(S.anti.pausa);
+  const sinMargen = plan_.margen > 0 && M.opciones(S.anti, blisterHoy(), M.rd(plan_.desde), M.rd(plan_.hasta), diaHefsek() + 7, hoy(), MINIMO_ACTIVAS).some(o => o.total < 0);
+  return `${hacen > ciclo ? `<p><b>Por qué:</b> entre un sangrado y el siguiente harían falta ${hacen} días y tu ciclo es de ${ciclo}. Sacar pastillas lo acorta todavía más.</p>` : ''}${sinMargen ? '<p><b>Sí se puede sacando</b> si elegís ir a la mikve "al menos la noche anterior" (arriba) y tocás "Armar mi plan".</p>' : ''}`;
+}
+function resultadoPlan() {
+  if (!plan_) return '';
+  if (plan_.error) return `<div class="warn">${plan_.error}</div>`;
+  const aj = ajustesPlan(), mal = choques(aj), hay = Object.values(plan_.cambios).some(n => n), mano = plan_.modo === 'mano';
+  const lista = M.blisters({ ...S.anti, ajustes: aj }, 0, 0, 60);
+  const sep = eventos(M.rd(plan_.desde), M.rd(plan_.hasta)).filter(e => e.vest);
+  const modos = [['todas', 'Lo más fácil'], ['sacar', 'Sacando'], ['agregar', 'Agregando'], ['mano', 'Lo armo yo']];
+  let cuerpo = '';
+  if (mano) {
+    cuerpo = `<p class="nota">Sumá o sacá en el blíster que quieras y mirá cómo queda.</p>` + lista.filter((b, i) => M.blisters(S.anti, 0, 0, 60)[i].finActivas >= hoy()).slice(0, 4).map(b => { const n = plan_.cambios[b.i] || 0; return `<div class="paso"><div><b>Blíster del ${fgc(b.inicio)}</b><small>${b.activos} activas · frenás el ${fgc(b.finActivas)}</small></div>
+    <div class="cuenta"><button data-a="planPaso" data-v="${b.i}:-1" ${b.activos <= MINIMO_ACTIVAS || b.finActivas <= hoy() ? 'disabled' : ''} aria-label="Sacar una">−</button><span>${n > 0 ? '+' + n : n}</span><button data-a="planPaso" data-v="${b.i}:1" aria-label="Agregar una">+</button></div></div>`; }).join('');
+  } else if (plan_.necesario) {
+    const ops = visibles();
+    cuerpo = ops.map((o, i) => `<button class="opcion ${i === plan_.sel ? 'on' : ''}" data-a="planOpcion" data-v="${i}"><b>${verboPlan(o.total)}${o.activos.length > 1 ? ' en total' : ''}</b>${Object.entries(o.cambios).map(([k, n], j) => `<small>${n > 0 ? '+' : '−'}${Math.abs(n)} en el blíster del ${fgc(M.blisters({ ...S.anti, ajustes: { ...S.anti.ajustes, ...Object.fromEntries(Object.entries(o.cambios).map(([x, y]) => [x, (Number(S.anti.ajustes?.[x]) || 0) + y])) } }, 0, 0, 60)[k].inicio)} · quedan ${o.activos[j]} activas</small>`).join('')}</button>`).join('')
+      || `<div class="warn">${plan_.modo === 'sacar' ? `No encontré cómo lograrlo sacando pastillas (la app no baja de ${MINIMO_ACTIVAS} activas por blíster).` : 'No encontré una forma de lograrlo.'} Probá otra opción o "Lo armo yo".${plan_.modo === 'sacar' ? porQueNoSacar() : ''}</div>`;
+  }
+  const corto = lista.some(b => plan_.cambios[b.i] < 0 && b.activos < 21);
+  const largo = Object.values(plan_.cambios).some(n => n > 7);
+  const veredicto = !mal.length
+    ? `<h3>${hay ? 'Así el viaje queda libre' : 'No hace falta cambiar nada'}</h3><p>En la cuenta, no te cae sangrado, días limpios ni mikve en el viaje.</p>`
+    : `<h3>Así todavía se cruza con el viaje</h3>${mal.map(b => `<p>Sangrado el <b>${fg(b.sangrado)}</b> y mikve la noche del <b>${fg(b.sangrado + diaHefsek() + 6)}</b>.</p>`).join('')}`;
+  return `<div class="modos">${modos.map(([v, t]) => `<button class="${plan_.modo === v ? 'on' : ''}" data-a="planModo" data-v="${v}">${t}</button>`).join('')}</div>${cuerpo}
+  <div class="veredicto ${mal.length ? 'mal' : ''}">${veredicto}</div>
+  ${corto ? '<div class="warn"><b>Ojo:</b> frenar antes de las 21 activas puede bajar la protección anticonceptiva. No lo hagas sin el OK de tu médico.</div>' : ''}
+  ${largo ? '<div class="warn"><b>Es una extensión larga:</b> no la hagas sin que tu médico la apruebe.</div>' : ''}
+  ${sep.length ? `<div class="warn">Durante el viaje hay fechas de separación calculadas desde tus períodos registrados, y las pastillas no las cambian: ${sep.map(e => `${e.es} (${fg(civil(e))})`).join(', ')}.</div>` : ''}
+  ${hay ? '<button class="pri ancho" data-a="guardarPlan">Usar este plan</button>' : ''}
+  <h3 style="margin-top:18px">Tu cronograma</h3>${cronograma(aj)}
+  <small>Calculado con Hefsek el día ${diaHefsek()} y un sangrado de ${largoSang()} días. Si el real dura más, todo se corre.</small>`;
+}
+function planificador() {
+  if (!S.perfil.anticonc) return '';
+  if (!S.anti.inicio) return '<div class="card"><h3>Modificar fechas</h3><p>Primero cargá tu blíster.</p><button data-a="ir" data-v="anti">Cargar</button></div>';
+  if (S.anti.tipo !== 'combinada' || !+S.anti.pausa) return '<div class="card"><h3>Modificar fechas</h3><p>Con este tipo de toma la app no simula cambios. Consultalo con tu médico.</p></div>';
+  const v = S.viajes.filter(x => M.rd(x.salida) > hoy()).sort((a, b) => a.salida.localeCompare(b.salida))[0];
+  const d = plan_?.desde || v?.salida || M.iso(hoy() + 45), h = plan_?.hasta || v?.regreso || M.iso(hoy() + 55);
+  return `<div class="card" id="plan"><h3>Plan de pastillas para mi viaje</h3>${AVISO}<form data-f="plan"><div class="row nowrap"><label>Salida<input type="date" name="desde" value="${d}" required></label><label>Regreso<input type="date" name="hasta" value="${h}" required></label></div>
+  <label>Ir a la mikve antes de salir<select name="margen">${opts([[0, 'Al menos la noche anterior'], [2, 'Con 2 días de margen'], [5, 'Con 5 días de margen']], plan_?.margen ?? 2)}</select></label><p style="margin-top:12px"><button class="pri ancho">Armar mi plan</button></p></form>${resultadoPlan()}
+  ${S.anti.deshacer ? '<p><span class="tag sim">Estás usando un plan</span> <button class="link" data-a="quitarPlan">Deshacer</button></p>' : ''}</div>`;
+}
+
+function vPlanificar() {
+  return `<h1>Planificar</h1>${S.anti.elegido ? '' : preguntaPastillas()}
+  <div class="card"><h3>Próximos períodos</h3>${proximos()}${simActiva() ? '<p style="margin-top:12px"><button class="pri ancho" data-a="irAjuste">Agregar o sacar pastillas</button></p>' : ''}</div>${planificador()}
+  ${S.anti.elegido && !S.perfil.anticonc ? '<p class="muted">No tomás pastillas, así que las fechas no se pueden modificar. <button class="link" data-a="ir" data-v="anti">Cambiar</button></p>' : ''}
+  ${vViajes()}`;
+}
+
+function vMas() {
+  const b = (v, t, s) => `<div class="item" data-a="ir" data-v="${v}"><div><b>${t}</b><br><small>${s}</small></div><small>›</small></div>`;
+  return `<h1>Más</h1><div class="card">${b('historial', 'Historial', 'Todos tus ciclos')}${b('anti', 'Pastillas anticonceptivas', S.perfil.anticonc ? 'Tomás pastillas' : 'No tomás pastillas')}${b('registro', 'Registro personal', 'Sección privada')}${b('ajustes', 'Perfil y configuración', 'Ubicación, criterios, recordatorios, privacidad')}</div>`;
+}
+
+function analizarViaje(v) {
+  const a = M.rd(v.salida), b = M.rd(v.regreso), ev = eventos(a, b);
+  const proy = [];
+  for (const e of (simActiva() ? eventos(a - 30, b).filter(e => e.cat === (S.anti.plan ? 'sim' : 'estimado') && e.centro).map(e => ({ inicio: e.dia })) : M.estimados(S.periodos, b))) { const hef = e.inicio + S.criterios.minDias - 1; proy.push({ e, l1: hef + 1, l7: hef + 7, mk: hef + 7 }); }
+  const cruza = (x, y) => x <= b && y >= a;
+  const resp = (q, si, det) => `<div class="item"><i class="dot" style="background:${si ? 'var(--c-beinonit)' : 'var(--c-hefsek)'}"></i><div><b>${q}</b><br><small>${det}</small></div></div>`;
+  const per = ev.filter(e => e.cat === (simActiva() && S.anti.plan ? 'sim' : 'estimado') || e.cat === 'periodo'), sep = ev.filter(e => e.vest), lim = ev.filter(e => e.cat === 'limpio'), mik = ev.filter(e => e.cat === 'mikve');
+  const limE = proy.some(x => cruza(x.l1, x.l7)), mikE = proy.filter(x => cruza(x.mk, x.mk));
+  const off = M.greg(a).getDay(), total = Math.ceil((off + b - a + 1) / 7) * 7;
+  return `<div class="card"><h3>${esc(v.destino)} · ${b - a + 1} días</h3><small>${fg(a)} → ${fg(b)}</small>
+  ${resp('¿Se espera el período?', per.length, per.length ? `Posible (estimación): desde ${fg(per[0].dia)}.` : 'No se estima, pero nada garantiza que no ocurra.')}
+  ${resp('¿Hay días de separación?', sep.length, sep.length ? sep.map(e => `${e.es} ${fg(e.dia)} (${e.parte === 'dia' ? 'diurna' : 'nocturna'})`).join(' · ') : 'Ninguno de los calculados hoy. Si llega un nuevo período, cambian.')}
+  ${resp('¿Coinciden los siete días limpios?', lim.length || limE, lim.length ? `Sí, según tu conteo registrado (${lim.length} días).` : limE ? 'Podrían coincidir, según el período estimado.' : 'No se prevé con los datos actuales.')}
+  ${resp('¿Coincide la noche de mikve?', mik.length || mikE.length, mik.length ? `Según tu conteo: noche previa al ${fg(mik[0].dia)}.` : mikE.length ? `Podría, estimado alrededor del ${fg(mikE[0].mk)}. Conviene averiguar mikvaot en destino.` : 'No se prevé con los datos actuales.')}
+  ${[['haflaga','Onat HaFlagá'],['jodesh','Onat HaJodesh'],['beinonit','Onat HaBenonit']].map(([k, n]) => { const x = sep.filter(e => e.cat === k); return resp(`¿Cae ${n}?`, x.length, x.length ? x.map(e => fg(e.dia)).join(', ') : 'No'); }).join('')}
+  <p><small>Fechas y horarios calculados para ${esc(S.perfil.ciudad)}; se actualizan solos cuando cambia la ubicación del teléfono.</small></p>
+  ${simActiva() && S.anti.plan ? '<p><span class="tag sim">Incluye tu escenario con pastillas, marcado aparte</span></p>' : ''}
+  <div style="margin-top:10px">${rejilla(a - off, total, eventos(a - off, a - off + total), d => d < a || d > b)}</div>${leyenda()}
+  ${simActiva() && S.anti.tipo === 'combinada' && M.rd(v.salida) > hoy() ? `<button class="pri ancho" data-a="planViaje" data-v="${v.id}">Planificar mis pastillas para este viaje</button>` : ''}
+  <div class="row"><button data-a="editViaje" data-v="${v.id}">Editar</button><button data-a="borrarViaje" data-v="${v.id}">Eliminar</button></div></div>`;
+}
+function vViajes() {
+  const v = S.viajes.find(x => x.id === viajeSel) || S.viajes[0];
+  return `<h2>Mis viajes</h2><div class="row" style="margin:10px 0"><button class="pri" data-a="nuevoViaje">Nuevo viaje</button>${S.viajes.map(x => `<button class="${x === v ? 'on' : ''}" data-a="verViaje" data-v="${x.id}">${esc(x.destino)}</button>`).join('')}</div>${v ? analizarViaje(v) : '<div class="card">Todavía no cargaste viajes.</div>'}`;
+}
+
+function vRegistro() {
+  if (!privado) return `<h1>Registro personal</h1><div class="card" style="text-align:center"><p>Sección privada. Nada se comparte.</p><button class="pri" data-a="revelar">Mostrar</button></div>`;
+  const l = [...S.intimidad].sort((a, b) => b.fecha.localeCompare(a.fecha)), { ini, n } = mesInfo(cur), off = M.greg(ini).getDay(), t = hoy();
+  const [y, m] = cur.split('-').map(Number);
+  return `<h1>Registro personal</h1><div class="row" style="margin:10px 0"><button class="pri" data-a="nuevaNoche">Anotar una noche</button><button data-a="ocultar">Ocultar</button></div>
+  <div class="card"><div class="row between"><button data-a="nav" data-v="-1">‹</button><h3>${MESES[m - 1]} ${y}</h3><button data-a="nav" data-v="1">›</button></div><div class="cal">${DOW.map(d => `<div class="dow">${d}</div>`).join('')}${'<div></div>'.repeat(off)}${Array.from({ length: n }, (_, i) => { const iso = M.iso(ini + i), x = S.intimidad.find(z => z.fecha === iso); return `<button class="day ${x ? 'intimo' : ''} ${ini + i === t ? 'today' : ''}" data-a="nuevaNoche" data-v="${iso}"><span class="g">${i + 1}</span><span class="dots">${x ? '♥' : ''}</span></button>`; }).join('')}</div></div>
+  <details class="card"><summary>Ver estadísticas</summary><p>Noches anotadas: ${l.length}<br>Últimos 30 días: ${l.filter(x => t - M.rd(x.fecha) < 30).length}</p></details>
+  <div class="card">${l.map(x => `<div class="item" data-a="editNoche" data-v="${x.id}"><div>Noche del ${fg(M.rd(x.fecha))}<br><small>${fhe(M.rd(x.fecha) + 1)}${x.notas ? ' · ' + esc(x.notas) : ''}</small></div><small>Editar</small></div>`).join('') || 'Sin registros.'}</div>`;
+}
+
+const opts = (l, v) => l.map(([k, t]) => `<option value="${esc(k)}" ${String(k) === String(v) ? 'selected' : ''}>${t}</option>`).join('');
+function vAjustes() {
+  const P = S.perfil, C = S.criterios, i = (n, t, v, type = 'text') => `<label>${t}<input name="${n}" type="${type}" value="${esc(v)}"></label>`;
+  const s = (n, t, l, v) => `<label>${t}<select name="${n}">${opts(l, v)}</select></label>`;
+  const k = (n, t, v) => `<label class="chk"><input type="checkbox" name="${n}" ${v ? 'checked' : ''}>${t}</label>`;
+  return `<h1>Mi cuenta</h1>
+  <form class="card" data-f="perfil"><h3>Perfil personal</h3>${i('nombre', 'Nombre', P.nombre)}${i('nac', 'Nacimiento (gregoriano)', P.nac, 'date')}${i('nacHe', 'Nacimiento hebreo (se completa solo; corregilo si naciste después de la puesta del sol)', P.nacHe)}${i('boda', 'Casamiento (opcional)', P.boda, 'date')}
+  ${k('ubicAuto', 'Usar mi ubicación actual para los horarios', P.ubicAuto)}<p><button type="button" data-a="ubicar">Actualizar ubicación</button> <small>${lugarTxt()}</small></p>${s('ciudad', 'Ciudad (si la ubicación está desactivada)', Object.entries(M.CIUDADES).map(([n, c]) => [n, `${n}, ${c[3]}`]), P.ciudad)}<small>Zona horaria: ${M.CIUDADES[P.ciudad][2]}</small>
+  ${s('idioma', 'Idioma', [['es', 'Español (términos en hebreo)']], P.idioma)}${k('mostrarHe', 'Mostrar más texto en hebreo', P.mostrarHe)}
+  ${s('anticonc', 'Anticonceptivos', [['no', 'No tomo anticonceptivos hormonales'], ['si', 'Tomo anticonceptivos hormonales']], P.anticonc ? 'si' : 'no')}
+  <label>Información adicional (opcional)<textarea name="extra" rows="2">${esc(P.extra)}</textarea></label><p style="margin-top:12px"><button class="pri">Guardar perfil</button></p></form>
+
+  <form class="card" data-f="criterios"><h3>Mi configuración de cálculo</h3><p class="muted">Cargá las reglas que ya seguís. La app solo las aplica.</p>
+  ${s('seguimiento', 'Seguimiento', [['irregular', 'Mujer irregular (tres onot)'], ['regular', 'Mujer regular (patrón fijo)']], C.seguimiento)}
+  ${s('regularTipo', 'Si es regular: patrón', [['intervalo', 'Cada cierta cantidad de días'], ['mes', 'Mismo día del mes hebreo']], C.regularTipo)}${i('regularDias', 'Intervalo regular (días, contando el de inicio)', C.regularDias, 'number')}${i('regularDiaMes', 'Día del mes hebreo regular', C.regularDiaMes, 'number')}
+  ${s('perfil', 'Comunidad / tradición (valores iniciales)', Object.entries(M.PERFILES).map(([k, v]) => [k, v.nombre]), C.perfil)}
+  ${s('minDias', 'Referencia para Hefsek Tahará', [[4, 'Cuarto día'], [5, 'Quinto día'], [1, 'Sin mínimo']], C.minDias)}
+  ${s('beinonit', 'Onat HaBenonit', [['30', 'Día 30'], ['31', 'Día 31'], ['30y31', 'Días 30 y 31']], C.beinonit)}${k('beinonit24', 'HaBenonit durante 24 horas', C.beinonit24)}${k('orZarua', 'Sumar Or Zarúa (oná anterior)', C.orZarua)}
+  ${s('dia30', 'HaJodesh si el mes siguiente no tiene día 30', [['consultar', 'No calcular'], ['29', 'Anotar el 29'], ['1', 'Anotar el 1 posterior']], C.dia30)}
+  ${s('haflaga', 'Cómputo de HaFlagá', [['dias', 'Por días hebreos, inclusivo'], ['manual', 'Otro método: cargo la fecha a mano']], C.haflaga)}
+  ${k('bedikaVeset', 'Anotar bediká en las fechas de separación', C.bedikaVeset)}${i('tzeitGrados', 'Salida de las estrellas (grados bajo el horizonte)', C.tzeitGrados, 'number" step="0.1" min="5" max="18')}
+  <p style="margin-top:12px"><button class="pri">Guardar configuración</button></p></form>
+
+  <form class="card" data-f="recs"><h3>Recordatorios</h3><p class="muted">Aparecen en la pantalla de inicio, sin detalles íntimos. <span class="tag">Notificaciones con la app cerrada: pendiente de implementación</span></p>
+  ${RECS.map(([id, t, h]) => `<div class="row" style="margin-top:8px;flex-wrap:nowrap"><label class="chk" style="flex:1;margin:0;min-width:0;flex-wrap:wrap;gap:0 6px"><input type="checkbox" name="on_${id}" ${S.recordatorios[id].on ? 'checked' : ''} ${''}>${t} ${he(h)}</label><input style="width:110px;flex:none" type="time" name="h_${id}" value="${S.recordatorios[id].hora}" ></div>`).join('')}<p style="margin-top:12px"><button class="pri">Guardar recordatorios</button></p></form>
+
+  ${demo ? '' : `<div class="card"><h3>Entrar con Face ID</h3><p class="muted">La contraseña sigue funcionando si Face ID falla.</p>${cuadroBio()}</div>`}
+  <div class="card"><h3>Privacidad</h3>${demo ? `<p>Estás en el <b>modo demostración</b> (datos ficticios, sin cifrar). Creá tu cuenta para cargar datos reales: se cifran en este dispositivo con tu contraseña.</p><div class="row"><button class="pri" data-a="crearCuenta">Crear mi cuenta cifrada</button><button data-a="resetDemo">Restablecer demo</button>${Almacen.hayCuenta() ? '<button data-a="bloquear">Ingresar a mi cuenta</button>' : ''}<button data-a="restaurar">Restaurar copia</button></div>`
+  : `<p>Cuenta cifrada en este dispositivo. Si olvidás la contraseña, no hay forma de recuperar los datos.</p><div class="row"><button class="pri" data-a="bloquear">Bloquear ahora</button><button data-a="copia">Copiar respaldo cifrado</button><button data-a="restaurar">Restaurar copia</button><button data-a="borrarCuenta">Borrar cuenta</button></div>`}</div>`;
+}
+
+const svg = d => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>`;
+const NAV = [['inicio', svg('M4 11l8-7 8 7v9H4z'), 'Inicio'], ['ficha', svg('M6 3h12v18H6zM9 8h6M9 12h6M9 16h4'), 'Ficha'], ['calendario', svg('M4 5h16v15H4zM4 10h16M8 3v4M16 3v4'), 'Calendario'], ['planificar', svg('M5 19L19 5M10 5h9v9'), 'Planificar'], ['mas', svg('M4 7h16M4 12h16M4 17h16'), 'Más']];
+const VISTAS = { inicio: vInicio, ficha: vFicha, calendario: vCalendario, historial: vHistorial, mas: vMas, planificar: vPlanificar, anti: vAnti, registro: vRegistro, ajustes: vAjustes };
+const enMas = v => ['historial', 'anti', 'registro', 'ajustes'].includes(v);
+let bioPosible = false;
+function cuadroBio() {
+  if (Almacen.bioActiva()) return '<p><span class="tag">Face ID activado</span></p><button data-a="bioQuitar">Desactivar Face ID</button>';
+  if (!bioPosible) return '<p class="muted">Face ID no está disponible acá. Funciona con la app en su propia dirección; dentro del visor de Claude está bloqueado.</p>';
+  return '<button class="pri" data-a="bioActivar">Activar Face ID</button>';
+}
+function pintar() {
+  document.body.classList.toggle('con-he', !!S.perfil.mostrarHe);
+  $('#app').innerHTML = `<header><div class="brand">Luach</div>${demo ? '<button data-a="ir" data-v="ajustes"><small>Demo</small></button>' : '<button data-a="bloquear">🔒 Bloquear</button>'}</header><nav>${NAV.map(([k, i, t]) => `<button class="${vista === k || (k === 'mas' && enMas(vista)) ? 'on' : ''}" data-a="ir" data-v="${k}"><b>${i}</b>${t}</button>`).join('')}</nav><main>${VISTAS[vista]()}</main>`;
+}
+
+/* ---------- hojas y formularios ---------- */
+const cerrar = () => { $('#modal').innerHTML = ''; };
+function hoja(html, onSubmit) {
+  $('#modal').innerHTML = `<div class="back"><div class="sheet" role="dialog" aria-modal="true"><div style="text-align:right"><button data-a="cerrar">Cerrar ✕</button></div>${html}</div></div>`;
+  const f = $('#modal form'); if (f) f.onsubmit = async ev => { ev.preventDefault(); const d = Object.fromEntries(new FormData(f)); const s0 = S, antes = S && foto(); const err = await onSubmit(d); if (err) { f.querySelector('.err').textContent = err; return; } cerrar(); if (!S) return; guardar(); pintar(); if (S === s0) { const c = cambios(antes); if (c) hoja(c); } };
+}
+const form = (titulo, campos, extra = '') => `<h2 style="margin-top:4px">${titulo}</h2><form>${campos}<p class="err" style="color:var(--c-periodo)"></p><div class="row"><button class="pri">Guardar</button>${extra}</div></form>`;
+const campo = (n, t, v = '', type = 'date', req = true) => `<label>${t}<input name="${n}" type="${type}" value="${esc(v)}" ${req ? 'required' : ''}></label>`;
+const area = (n, t, v = '') => `<label>${t}<textarea name="${n}" rows="2">${esc(v)}</textarea></label>`;
+const lista = (n, t, l, v) => `<label>${t}<select name="${n}">${opts(l, v)}</select></label>`;
+function confirmar(msg, si) {
+  hoja(`<h2>${msg}</h2><p>Esta acción no se puede deshacer.</p><form><p class="err"></p><button class="pri">Sí, continuar</button></form>`, () => { si(); });
+}
+
+function formPeriodo(id) {
+  const x = S.periodos.find(p => p.id === id) || { inicio: hoyCivil(), hora: horaAhora(), parte: '', fin: '', notas: '' };
+  hoja(form(id ? 'Editar período' : 'Nuevo período', campo('inicio', 'Fecha de inicio (gregoriana)', x.inicio) + campo('hora', 'Hora de inicio', x.hora, 'time') +
+    lista('parte', 'Oná', [['', 'Automática según puesta y salida del sol'], ['dia', 'Diurna — עונת יום'], ['noche', 'Nocturna — עונת לילה']], x.parte) + '<div class="warn" id="prev"></div>' +
+    campo('fin', 'Fecha de finalización (opcional)', x.fin, 'date', false) + area('notas', 'Notas (opcional)', x.notas), id ? `<button type="button" data-a="borrarPeriodo" data-v="${id}">Eliminar</button>` : ''), d => {
+    if (M.rd(d.inicio) > hoy()) return 'El inicio no puede ser una fecha futura.';
+    if (d.fin && d.fin < d.inicio) return 'La finalización es anterior al inicio.';
+    const o = calcOna(d);
+    if (S.periodos.some(p => p.id !== id && Math.abs(p.dia - o.dia) < 5)) return 'Ya hay un período a menos de 5 días. Editá ese registro; si hubo un nuevo sangrado, consultá.';
+    const n = { id: id || uid(), inicio: d.inicio, hora: d.hora, parte: o.parte, dia: o.dia, fin: d.fin, notas: d.notas };
+    S.periodos = S.periodos.filter(p => p.id !== n.id).concat(n); cur = d.inicio.slice(0, 7); fichaId = n.id; vista = 'ficha';
+  });
+  const f = $('#modal form'), prev = () => { const d = Object.fromEntries(new FormData(f)); if (!d.inicio || !d.hora) return; const o = calcOna(d), z = M.zmanim(d.inicio, S.perfil.ciudad);
+    $('#prev').innerHTML = `Fecha hebrea: <b>${fhe(o.dia)}</b><br>${onaTxt(o.parte)}<br><small>Sol ese día: ${z.netz} – ${z.shkia}. Cerca de la salida o puesta del sol, consultá.</small>`; };
+  f.oninput = prev; prev();
+}
+function calcOna(d) {
+  if (!d.parte) return M.onaDe(d.inicio, d.hora, S.perfil.ciudad);
+  return { parte: d.parte, dia: M.rd(d.inicio) + (d.parte === 'noche' && d.hora >= '12:00' ? 1 : 0) };
+}
+function formHefsek() {
+  const p = periodoFicha(), x = purifDe(p.id) || { fecha: M.iso(Math.max(Math.min(hoy(), p.dia + 20), p.dia + S.criterios.minDias - 1)), hora: '17:30', resultado: 'limpio', notas: '' };
+  const d4 = M.iso(p.dia + 3), d5 = M.iso(p.dia + 4);
+  hoja(form('Hefsek Tahará — ' + he('הפסק טהרה'), lista('dia', '¿Cuándo lo realizaste?', [['otra', 'Otra fecha (la indico abajo)'], [d4, `Cuarto día (${fg(p.dia + 3)})`], [d5, `Quinto día (${fg(p.dia + 4)})`]], [d4, d5].includes(x.fecha) ? x.fecha : 'otra') +
+    campo('fecha', 'Fecha', x.fecha) + campo('hora', 'Hora', x.hora, 'time') + lista('resultado', 'Resultado', [['limpio', 'Limpio'], ['duda', 'Con duda — a consultar'], ['no', 'No limpio']], x.resultado) + area('notas', 'Notas', x.notas)), d => {
+    if (d.fecha > hoyCivil()) return 'El Hefsek se registra una vez realizado.';
+    if (M.rd(d.fecha) < p.dia) return 'La fecha es anterior al inicio del período.';
+    const prev = purifDe(p.id), igual = prev && prev.fecha === d.fecha;
+    S.purif = S.purif.filter(h => h.periodoId !== p.id).concat({ id: prev?.id || uid(), periodoId: p.id, fecha: d.fecha, hora: d.hora, resultado: d.resultado, notas: d.notas, bedikot: igual ? prev.bedikot : {}, mikveHecha: igual ? prev.mikveHecha : false });
+  });
+  const s = $('#modal select[name=dia]'); s.onchange = () => { if (s.value !== 'otra') $('#modal input[name=fecha]').value = s.value; };
+}
+function fichaDia(d) {
+  sel = d; const ev = eventos(d, d), z = M.zmanim(M.iso(d), S.perfil.ciudad), za = M.zmanim(M.iso(d - 1), S.perfil.ciudad);
+  const bloque = (parte, titulo, horas) => { const l = ev.filter(e => e.parte === parte); return `<div class="card ${parte === 'noche' ? 'noct' : ''}"><h3>${titulo}</h3><small>${horas}</small>${l.map(e => `<div class="item"><i class="dot" style="background:var(--c-${e.cat})"></i><div><b>${e.es}</b> ${he(e.he)}<br>${KIND[e.kind]}${e.vest ? `<details><summary>¿Cómo se calculó?</summary>${e.vest.regla}<br>${e.vest.datos}<br>${e.vest.criterio}</details>` : ''}</div></div>`).join('') || '<p class="muted">Sin anotaciones.</p>'}</div>`; };
+  hoja(`<h2 style="margin-top:4px">${fg(d)}</h2><p>${fhe(d)}</p>
+  ${bloque('noche', bi('Oná nocturna', 'עונת לילה'), `Desde la puesta del ${fg(d - 1)} (${za.shkia}; estrellas ${za.tzeit}) hasta la salida del sol (${z.netz}).`)}
+  ${bloque('dia', bi('Oná diurna', 'עונת יום'), `Salida del sol ${z.netz} · puesta ${z.shkia} · salida de las estrellas ${z.tzeit}.`)}
+  <small>Desde las ${z.shkia} comienza ${fhe(d + 1)}.</small>`);
+}
+function formViaje(id) {
+  const v = S.viajes.find(x => x.id === id) || { destino: '', salida: M.iso(hoy() + 14), regreso: M.iso(hoy() + 21) };
+  hoja(form(id ? 'Editar viaje' : 'Nuevo viaje', campo('destino', 'Destino', v.destino, 'text') + campo('salida', 'Fecha de salida', v.salida) + campo('regreso', 'Fecha de regreso', v.regreso) + '<small>La duración se calcula sola.</small>'), d => {
+    if (d.regreso < d.salida) return 'El regreso es anterior a la salida.';
+    if (M.rd(d.regreso) - M.rd(d.salida) > 120) return 'Máximo 120 días.';
+    const n = { id: id || uid(), ...d }; S.viajes = S.viajes.filter(x => x.id !== n.id).concat(n); viajeSel = n.id;
+  });
+}
+function formNoche(x, fecha) {
+  x = x || S.intimidad.find(z => z.fecha === fecha) || { fecha: fecha || hoyCivil(), notas: '' };
+  hoja(form('Registro personal', campo('fecha', 'Noche del', x.fecha) + area('notas', 'Notas (opcional)', x.notas), x.id ? `<button type="button" data-a="borrarNoche" data-v="${x.id}">Eliminar</button>` : ''), d => {
+    S.intimidad = S.intimidad.filter(z => z.id !== x.id && z.fecha !== d.fecha).concat({ id: x.id || uid(), ...d });
+  });
+}
+
+/* ---------- acciones ---------- */
+const A = {
+  bioQuitar: () => { Almacen.bioQuitar(); pintar(); },
+  bioActivar: () => hoja(form('Activar Face ID', campo('p', 'Confirmá tu contraseña', '', 'password')), async d => {
+    try { const r = await Almacen.bioActivar(d.p); if (r === 'confirmar') setTimeout(() => hoja('<h2>Último paso</h2><p>Confirmá una vez con Face ID.</p><button class="pri" data-a="bioConfirmar">Confirmar con Face ID</button>'), 0); }
+    catch (e) { return e.name === 'OperationError' ? 'Contraseña incorrecta.' : 'No se pudo activar Face ID en este teléfono. Seguís entrando con tu contraseña.'; } }),
+  bioConfirmar: async () => { try { await Almacen.bioConfirmar(); cerrar(); pintar(); } catch (e) { hoja('<p>No se pudo activar Face ID. Seguís entrando con tu contraseña.</p>'); } },
+  cerrar, ir: v => { cerrar(); if (vista === 'registro') privado = false; vista = v; pintar(); scrollTo(0, 0); },
+  nav: v => { const { y, m } = mesInfo(cur), d = new Date(y, m - 1 + +v, 1); cur = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; pintar(); },
+  anio: v => { cur = `${+cur.slice(0, 4) + +v}${cur.slice(4)}`; pintar(); }, sem: v => { sel += +v; pintar(); },
+  modo: v => { modoCal = v; pintar(); }, mesDe: v => { cur = v; modoCal = 'mes'; pintar(); },
+  dia: v => fichaDia(+v), nuevoPeriodo: () => formPeriodo(), editPeriodo: formPeriodo,
+  borrarPeriodo: id => confirmar('¿Eliminar este período y su conteo?', () => { fichaId = null; S.periodos = S.periodos.filter(p => p.id !== id); S.purif = S.purif.filter(h => h.periodoId !== id); }),
+  hefsek: formHefsek,
+  abrirFicha: () => { fichaId = null; A.ir('ficha'); }, ficha: id => { fichaId = id; A.ir('ficha'); }, pasar: v => { const l = periodos(); fichaId = l[l.findIndex(x => x.id === periodoFicha().id) + +v].id; pintar(); },
+  manualHaflaga: () => { const p = periodoFicha(); hoja(form('Onat HaFlagá', campo('haflagaManual', 'Fecha que te corresponde', p.haflagaManual, 'date', false)), d => { p.haflagaManual = d.haflagaManual; }); },
+  editAnti: () => { const a = S.anti; hoja(form('Mi blíster', campo('nombre', 'Nombre de las pastillas', a.nombre, 'text', false) + lista('tipo', 'Tipo', [['combinada', 'Combinada (estrógeno y progestágeno)'], ['progestina', 'Solo progestágeno'], ['otro', 'Otro / no sé']], a.tipo) + campo('activos', 'Comprimidos activos', a.activos, 'number') + campo('pausa', 'Placebo o días de descanso', a.pausa, 'number') + campo('inicio', 'Fecha de inicio del blíster', a.inicio || hoyCivil()) + campo('hora', 'Hora de toma', a.hora, 'time') + campo('desfase', 'Sangrado: cuántos días después de la última activa (según tu experiencia)', a.desfase, 'number')), d => {
+    if (+d.activos < 1 || +d.activos > 120 || +d.pausa < 0 || +d.pausa > 14 || +d.desfase < 1 || +d.desfase > 10) return 'Revisá los números ingresados.'; Object.assign(a, d, { plan: null, elegido: true, ajustes: d.inicio === a.inicio && d.activos == a.activos ? a.ajustes : {}, deshacer: null }); plan_ = null; }); },
+  toma: k => { const v = S.anti.tomas[k]; if (!v) S.anti.tomas[k] = true; else if (v === true) S.anti.tomas[k] = 'olv'; else delete S.anti.tomas[k]; guardar(); pintar(); },
+  pastillas: v => { S.anti.elegido = true; S.perfil.anticonc = v === 'si'; if (v !== 'si') S.anti.plan = null; plan_ = null; guardar(); if (v === 'si' && !S.anti.inicio) { vista = 'anti'; pintar(); return A.editAnti(); } pintar(); },
+  tomaHoy: () => { const k = M.iso(hoy()); if (S.anti.tomas[k] === true) delete S.anti.tomas[k]; else S.anti.tomas[k] = true; guardar(); pintar(); },
+  pastilla: d => fichaPastilla(+d),
+  marcar: v => { const [d, val] = v.split('|'), k = M.iso(+d); if (val) S.anti.tomas[k] = val === 'si' ? true : 'olv'; else delete S.anti.tomas[k]; guardar(); cerrar(); pintar(); },
+  masmenos: n => ajustar(ajustables().x.activos + +n), sinAjuste: () => ajustar(Number(S.anti.activos)), hastaAca: n => { cerrar(); ajustar(+n, actual().b.i); },
+  elegirMes: i => { bSel = +i; pintar(); }, irAjuste: () => { bSel = null; A.ir('anti'); $('#ajuste')?.scrollIntoView(); },
+  empiezoHoy: () => { S.anti.inicio = M.iso(hoy()); guardar(); pintar(); },
+  guardarPlan: () => { const a = S.anti; a.deshacer = { ...a.ajustes }; a.ajustes = ajustesPlan(); a.plan = null; guardar(); calcularPlan(plan_.desde, plan_.hasta, plan_.margen); pintar(); $('#plan').scrollIntoView(); hoja('<h2>Plan guardado</h2><p>Tu blíster y tu calendario ya muestran el cambio.</p>'); },
+  planModo: v => { elegirModo(v); pintar(); },
+  planOpcion: i => { const o = visibles()[+i]; plan_.sel = +i; plan_.cambios = { ...o.cambios }; pintar(); },
+  planPaso: v => { const [k, n] = v.split(':').map(Number); plan_.cambios[k] = (plan_.cambios[k] || 0) + n; pintar(); },
+  quitarPlan: () => { S.anti.ajustes = S.anti.deshacer || {}; S.anti.deshacer = null; plan_ = null; guardar(); pintar(); },
+  planViaje: id => { const v = S.viajes.find(x => x.id === id); calcularPlan(v.salida, v.regreso, 2); pintar(); $('#plan')?.scrollIntoView(); },
+  ubicar: () => ubicar(true),
+ borrarHefsek: () => confirmar('¿Anular este conteo y sus bedikot?', () => { S.purif = S.purif.filter(h => h.periodoId !== periodoFicha().id); }),
+  bedika: v => { const [n, k] = v.split('|'), hf = purifDe(periodoFicha().id), x = hf.bedikot[n]?.[k] || { estado: 'pendiente', res: '' };
+    if (planDe(hf).limpios[n - 1].dia > hoy()) return hoja('<p>Ese día todavía no llegó.</p>');
+    hoja(form(`Bediká ${k === 'm' ? 'de la mañana' : 'de la tarde'} · día ${n}`, lista('estado', 'Estado', [['hecha', 'Realizada'], ['pendiente', 'Pendiente'], ['omitida', 'Omitida']], x.estado) + lista('res', 'Resultado', [['', 'Sin anotar'], ['limpio', 'Limpia'], ['consulta', 'Dudosa o con sangre — consultar']], x.res) + '<small>Ante una duda o una omisión, consultá si el conteo sigue siendo válido. La app no lo decide.</small>'), d => {
+      (hf.bedikot[n] ||= {})[k] = { estado: d.estado, res: d.estado === 'hecha' ? d.res : '' }; }); },
+  obs: n => { const hf = purifDe(periodoFicha().id); hoja(form('Observaciones · día ' + n, area('obs', 'Observaciones', hf.bedikot[n]?.obs)), d => { (hf.bedikot[n] ||= {}).obs = d.obs; }); },
+  mikveHecha: () => { const hf = purifDe(periodoFicha().id), pl = planDe(hf); if (!hf.mikveHecha && M.rd(pl.mikve.fechaCivil) > hoy()) return hoja('<p>La noche de inmersión todavía no llegó.</p>'); hf.mikveHecha = !hf.mikveHecha; guardar(); pintar(); },
+  mikveEdit: () => { const hf = purifDe(periodoFicha().id); hoja(form('Noche de mikve', campo('mikveHora', 'Hora elegida', hf.mikveHora, 'time', false) + area('mikveNotas', 'Notas', hf.mikveNotas)), d => {
+    const t = planDe(hf).mikve.tzeit; if (d.mikveHora && d.mikveHora < t && d.mikveHora > '12:00') return `Es antes de la salida de las estrellas (${t}). Consultá antes de adelantar.`; Object.assign(hf, d); }); },
+  cumpl: v => { const [id, k] = v.split('|'); (S.cumpl[id] ||= {})[k] = !S.cumpl[id][k]; guardar(); pintar(); },
+  nuevoViaje: () => formViaje(), editViaje: formViaje, verViaje: id => { viajeSel = id; pintar(); }, borrarViaje: id => confirmar('¿Eliminar este viaje?', () => { S.viajes = S.viajes.filter(x => x.id !== id); }),
+  revelar: () => { if (demo) { privado = true; return pintar(); } hoja(form('Confirmá tu contraseña', campo('p', 'Contraseña', '', 'password')), async d => { try { await Almacen.abrir(d.p); privado = true; } catch (e) { return 'Contraseña incorrecta.'; } }); },
+  ocultar: () => { privado = false; pintar(); }, nuevaNoche: f => formNoche(null, f), editNoche: id => formNoche(S.intimidad.find(x => x.id === id)), borrarNoche: id => confirmar('¿Eliminar este registro?', () => { S.intimidad = S.intimidad.filter(x => x.id !== id); }),
+  crearCuenta: () => { if (Almacen.hayCuenta()) return hoja('<p>Ya hay una cuenta en este dispositivo. Ingresá a ella, o borrala desde adentro.</p>');
+    hoja(form('Crear mi cuenta', campo('nombre', 'Nombre', '', 'text') + campo('p1', 'Contraseña (mínimo 8 caracteres)', '', 'password') + campo('p2', 'Repetir contraseña', '', 'password') + '<div class="warn">No se puede recuperar. Los datos quedan solo en este celular: copiá un respaldo cada tanto.</div>'), async d => {
+      if (d.p1.length < 8) return 'Usá al menos 8 caracteres.'; if (d.p1 !== d.p2) return 'Las contraseñas no coinciden.';
+      const n = nuevoEstado(); n.perfil.nombre = d.nombre;
+      try { await Almacen.crear(d.p1, n); } catch (e) { return 'Este navegador no permite cifrar. No se creó la cuenta.'; }
+      S = n; demo = false; vista = 'ajustes'; iniciarUI(); navigator.storage?.persist?.(); if (bioPosible) setTimeout(() => hoja('<h2>¿Querés entrar con Face ID?</h2><p>Es más rápido. La contraseña queda como respaldo.</p><div class="row"><button class="pri" data-a="bioActivar">Activar</button><button data-a="cerrar">Ahora no</button></div>'), 0); }); },
+  bloquear: () => { Almacen.cerrar(); pantallaClave(); },
+  resetDemo: () => { Almacen.borrarDemo(); datosDemo(); guardar(); pintar(); },
+  copia: () => { const t = Almacen.copiaCifrada(); hoja(`<h2>Respaldo cifrado</h2><p class="muted">Solo se abre con tu contraseña.</p><textarea rows="6" readonly>${esc(t)}</textarea><p><button class="pri" id="cp">Copiar</button></p>`); $('#cp').onclick = () => navigator.clipboard.writeText(t).then(() => $('#cp').textContent = 'Copiado ✓').catch(() => { $('#modal textarea').select(); $('#cp').textContent = 'Seleccionado: copialo manualmente'; }); },
+  restaurar: () => hoja(form('Restaurar respaldo', area('t', 'Pegá aquí el respaldo (reemplaza la cuenta de este dispositivo)')), d => { try { Almacen.restaurar(d.t.trim()); } catch (e) { return 'El texto no es un respaldo válido.'; } setTimeout(pantallaClave); }),
+  borrarCuenta: () => confirmar('¿Borrar tu cuenta y todos los datos?', () => { Almacen.borrarCuenta(); setTimeout(arrancar); })
+};
+document.addEventListener('click', e => {
+  if (e.target.classList.contains('back')) return cerrar();
+  const b = e.target.closest('[data-a]'); if (b) A[b.dataset.a](b.dataset.v);
+});
+document.addEventListener('submit', e => {
+  const f = e.target.dataset.f; if (!f) return; e.preventDefault();
+  const d = Object.fromEntries(new FormData(e.target)), on = n => !!d[n], antes = foto();
+  if (f === 'plan') { calcularPlan(d.desde, d.hasta, +d.margen); pintar(); return $('.modos, #plan form ~ .warn')?.scrollIntoView(); }
+  if (f === 'perfil') { if (d.nac && d.nac !== S.perfil.nac && d.nacHe === S.perfil.nacHe) d.nacHe = M.hd(M.rd(d.nac)).renderGematriya(); Object.assign(S.perfil, d, { anticonc: d.anticonc === 'si', mostrarHe: on('mostrarHe'), ubicAuto: on('ubicAuto') }); S.anti.elegido = true; if (S.perfil.ubicAuto) setTimeout(() => ubicar(false)); }
+  if (f === 'criterios') {
+    const cambioPerfil = d.perfil !== S.criterios.perfil;
+    Object.assign(S.criterios, d, { minDias: +d.minDias, tzeitGrados: +d.tzeitGrados || 8.5, beinonit24: on('beinonit24'), orZarua: on('orZarua'), bedikaVeset: on('bedikaVeset') });
+    if (cambioPerfil) Object.assign(S.criterios, M.PERFILES[d.perfil].cambios);
+    Object.assign(S.criterios, { regularDias: Math.min(90, Math.max(15, +d.regularDias || 28)), regularDiaMes: Math.min(30, Math.max(1, +d.regularDiaMes || 1)) });
+  }
+  if (f === 'recs') RECS.forEach(([id]) => S.recordatorios[id] = { on: on('on_' + id), hora: d['h_' + id] });
+  guardar(); pintar(); scrollTo(0, 0); hoja(cambios(antes) || '<h2>Guardado ✓</h2>');
+});
+
+function registrarGPS() { const g = S.perfil.gps; if (g) M.CIUDADES['Mi ubicación'] = [g.lat, g.lng, g.tz, 'actual', g.tz === 'Asia/Jerusalem']; }
+function ubicar(avisar) {
+  if (!S || !S.perfil.ubicAuto) { if (avisar) hoja('<p>Activá «Usar mi ubicación actual» y guardá el perfil.</p>'); return; }
+  const tz = Intl.DateTimeFormat().resolvedOptions().timeZone, estado = S;
+  const porZona = () => {
+    if (S !== estado) return;
+    ubicEstado = 'zona';
+    const actual = M.CIUDADES[S.perfil.ciudad];
+    if (S.perfil.ciudad === 'Mi ubicación' || actual?.[2] !== tz) { const c = Object.entries(M.CIUDADES).find(([n, v]) => v[2] === tz && n !== 'Mi ubicación'); if (c) { S.perfil.ciudad = c[0]; guardar(); pintar(); } }
+    if (avisar) hoja(`<h2>No pude leer tu GPS</h2><p>No diste permiso o el celular no lo permite. Uso la zona horaria del teléfono (${esc(tz)}): <b>${esc(S.perfil.ciudad)}</b>. Los horarios son aproximados.</p>`);
+  };
+  if (!navigator.geolocation) return porZona();
+  navigator.geolocation.getCurrentPosition(pos => {
+    if (S !== estado) return;
+    S.perfil.gps = { lat: pos.coords.latitude, lng: pos.coords.longitude, tz }; registrarGPS(); S.perfil.ciudad = 'Mi ubicación'; ubicEstado = 'gps'; guardar(); pintar();
+  }, porZona, { timeout: 8000, maximumAge: 600000 });
+}
+function iniciarUI() { const n = nuevoEstado(); S.anti = { ...n.anti, ...S.anti }; if ((S.v || 1) < 3) { S.perfil.mostrarHe = false; S.perfil.ubicAuto = true; S.anti.elegido = !!S.perfil.anticonc; S.v = 3; } registrarGPS(); for (const k of Object.keys(S.anti.ajustes || {})) if (k.includes('-')) { const n = Math.max(0, Math.round((M.rd(k) - M.rd(S.anti.inicio)) / (+S.anti.activos + +S.anti.pausa))); S.anti.ajustes[n] = S.anti.ajustes[k]; delete S.anti.ajustes[k]; } bSel = null; setTimeout(() => ubicar(false), 50); S.criterios = { ...n.criterios, ...S.criterios }; fichaId = null; plan_ = null; cur = hoyCivil().slice(0, 7); sel = hoy(); privado = false; pintar(); }
+function pantallaClave() {
+  S = null; cerrar();
+  const bio = bioPosible && Almacen.bioActiva();
+  $('#app').innerHTML = `<div class="card hero" style="max-width:380px;margin:12vh auto;text-align:center"><div class="brand">Luach</div><p>Tu agenda está protegida.</p>
+  ${bio ? '<p style="margin:18px 0"><button class="claro" id="conBio">Entrar con Face ID</button></p><p><small>o con tu contraseña</small></p>' : ''}
+  <form id="clave"><label>Contraseña<input type="password" name="p" required></label><p class="err"></p><button class="${bio ? 'borde' : 'claro'}">Ingresar</button></form><p><button class="borde" id="verDemo" style="margin-top:12px">Ver la demostración</button></p></div>`;
+  const entrar = st => { S = st; demo = false; vista = 'inicio'; iniciarUI(); };
+  $('#clave').onsubmit = async e => { e.preventDefault(); try { entrar(await Almacen.abrir(new FormData(e.target).get('p'))); } catch (x) { $('#clave .err').textContent = 'Contraseña incorrecta.'; } };
+  if (bio) $('#conBio').onclick = async () => { try { entrar(await Almacen.bioAbrir()); } catch (x) { $('#clave .err').textContent = 'Face ID no funcionó. Ingresá con tu contraseña.'; } };
+  $('#verDemo').onclick = abrirDemo;
+}
+function pantallaBienvenida() {
+  S = null; cerrar();
+  const puesta = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
+  const ios = /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  $('#app').innerHTML = `<div class="card hero" style="max-width:420px;margin:6vh auto 12px;text-align:center"><div class="brand">Luach</div><p>Tu ficha, privada, en tu celular.</p>
+  <div class="row" style="flex-direction:column;align-items:stretch"><button class="claro" data-a="crearCuenta">Crear mi cuenta</button><button class="borde" id="verDemo">Ver la demostración</button><button class="borde" data-a="restaurar">Restaurar un respaldo</button></div></div>
+  ${puesta ? '' : `<div class="card" style="max-width:420px;margin:0 auto 12px"><h3>Primero instalala</h3><p>${ios ? 'En <b>Safari</b> tocá <b>Compartir</b> y después <b>Agregar a inicio</b>.' : 'En <b>Chrome</b> abrí el menú <b>⋮</b> y tocá <b>Instalar app</b>.'} Abrila desde el ícono y recién ahí creá tu cuenta.</p>${window.instalarPendiente ? '<button class="pri ancho" id="instalar">Instalar</button>' : ''}</div>`}
+  <div class="card" style="max-width:420px;margin:0 auto"><small>Lo que cargás no sale de este celular. La app organiza y calcula: no decide halajá ni da indicaciones médicas. Los cálculos todavía no fueron revisados por un Rav.</small></div>`;
+  $('#verDemo').onclick = abrirDemo;
+  const b = $('#instalar'); if (b) b.onclick = () => window.instalarPendiente.prompt();
+}
+function abrirDemo() { demo = true; vista = 'inicio'; S = Almacen.demo(); if (!S) { datosDemo(); guardar(); } iniciarUI(); }
+async function arrancar() { bioPosible = await Almacen.bioDisponible(); Almacen.hayCuenta() ? pantallaClave() : pantallaBienvenida(); }
+let oculto = 0;
+document.addEventListener('visibilitychange', () => { if (!document.hidden && S) ubicar(false); if (document.hidden) oculto = Date.now(); else if (!demo && Almacen.abierta() && Date.now() - oculto > 5 * 60000) A.bloquear(); });
+/* Ojito para ver u ocultar la contraseña en cualquier formulario. */
+const OJO = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7-10-7-10-7z"/><circle cx="12" cy="12" r="3"/><path class="raya" d="M4 4l16 16"/></svg>';
+new MutationObserver(() => document.querySelectorAll('input[type=password]:not([data-ojo])').forEach(input => {
+  input.dataset.ojo = '1';
+  const caja = document.createElement('span'), b = document.createElement('button');
+  caja.className = 'clave'; b.type = 'button'; b.className = 'ojo'; b.innerHTML = OJO; b.setAttribute('aria-label', 'Ver contraseña');
+  input.replaceWith(caja); caja.append(input, b);
+  b.onclick = e => { e.preventDefault(); const ver = input.type === 'password'; input.type = ver ? 'text' : 'password'; b.classList.toggle('viendo', ver); b.setAttribute('aria-label', ver ? 'Ocultar contraseña' : 'Ver contraseña'); };
+})).observe(document.body, { childList: true, subtree: true });
+arrancar();
+})();

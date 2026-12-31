@@ -37,7 +37,7 @@ function datosDemo() {
 /* Deshacer: guarda el estado anterior a cada cambio (la ubicación automática no cuenta). */
 let pasos = [], ultimaFoto = '', vistas = [];
 const sinGps = j => { const o = JSON.parse(j); delete o.perfil.gps; delete o.perfil.ciudad; return JSON.stringify(o); };
-function guardar() { const j = JSON.stringify(S); if (ultimaFoto && sinGps(j) !== sinGps(ultimaFoto)) { pasos.push(ultimaFoto); if (pasos.length > 20) pasos.shift(); } ultimaFoto = j; Almacen.guardar(S); }
+function guardar() { const j = JSON.stringify(S); if (ultimaFoto && sinGps(j) !== sinGps(ultimaFoto)) { pasos.push(ultimaFoto); if (pasos.length > 20) pasos.shift(); } ultimaFoto = j; Almacen.guardar(S); sincronizarAvisos(); }
 
 /* ---------- derivados ---------- */
 const periodos = () => M.ordenar(S.periodos);
@@ -491,8 +491,10 @@ function vAjustes() {
   ${k('bedikaVeset', 'Anotar bediká en las fechas de separación', C.bedikaVeset)}${i('tzeitGrados', 'Salida de las estrellas (grados bajo el horizonte)', C.tzeitGrados, 'number" step="0.1" min="5" max="18')}
   <p style="margin-top:12px"><button class="pri">Guardar configuración</button></p></form>
 
-  <form class="card" data-f="recs"><h3>Recordatorios</h3><p class="muted">Aparecen en la pantalla de inicio. Si dejás la hora vacía, salen 30 minutos antes de la Shkiá. <span class="tag">Notificaciones con la app cerrada: pendiente</span></p>
+  <form class="card" data-f="recs"><h3>Recordatorios</h3><p class="muted">Aparecen en la pantalla de inicio. Si dejás la hora vacía, salen 30 minutos antes de la Shkiá.</p>
   ${RECS.filter(([id]) => id !== 'pastilla' || S.perfil.anticonc).map(([id, t, h]) => `<div class="row" style="margin-top:8px;flex-wrap:nowrap"><label class="chk" style="flex:1;margin:0;min-width:0;flex-wrap:wrap;gap:0 6px"><input type="checkbox" name="on_${id}" ${S.recordatorios[id].on ? 'checked' : ''} ${''}>${t} ${he(h)}</label><input style="width:110px;flex:none" type="time" name="h_${id}" value="${S.recordatorios[id].hora}" ></div>`).join('')}<p style="margin-top:12px"><button class="pri">Guardar recordatorios</button></p></form>
+
+  ${cuadroAvisos()}
 
   ${demo ? '' : `<div class="card"><h3>Entrar con Face ID</h3><p class="muted">La contraseña sigue funcionando si Face ID falla.</p>${cuadroBio()}</div>`}
   <div class="card"><h3>Privacidad</h3>${demo ? `<p>Estás en el <b>modo demostración</b> (datos ficticios, sin cifrar). Creá tu cuenta para cargar datos reales: se cifran en este dispositivo con tu contraseña.</p><div class="row"><button class="pri" data-a="crearCuenta">Crear mi cuenta cifrada</button><button data-a="resetDemo">Restablecer demo</button>${Almacen.hayCuenta() ? '<button data-a="bloquear">Ingresar a mi cuenta</button>' : ''}<button data-a="restaurar">Restaurar copia</button></div>`
@@ -541,6 +543,43 @@ function formRav() {
   $('#ravCopiar').onclick = copiar;
   $('#ravEnviar').onclick = () => navigator.share ? navigator.share({ text: t.value }).catch(() => {}) : copiar();
 }
+/* ---------- notificaciones propias ---------- */
+const AVISOS = 'https://luach-avisos.lionelselem.workers.dev';
+const hayPush = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+const suscripcion = async () => (await (await navigator.serviceWorker.ready).pushManager.getSubscription());
+const llamar = (ruta, datos) => fetch(AVISOS + ruta, { method: 'POST', body: JSON.stringify(datos) }).then(r => r.json());
+/* Solo se envían los momentos en que hay que avisar: ni qué aviso es, ni fechas del período, ni nombres. */
+function horasDeAviso() {
+  const t = hoy(), R = S.recordatorios, l = [];
+  const en = (n, hhmm) => { const g = M.greg(n), [h, m] = hhmm.split(':').map(Number); l.push(new Date(g.getFullYear(), g.getMonth(), g.getDate(), h, m).getTime()); };
+  for (const e of eventos(t, t + 61)) {
+    const c = civil(e); if (c < t || c > t + 60) continue;
+    if (e.vest) { if (R.separacion.on && R[e.cat]?.on !== false) { if (R[e.cat]?.hora) en(c, R[e.cat].hora); else { if (e.parte === 'dia') en(c, '08:00'); en(c, antesShkia(c)); } } }
+    else if (e.cat === 'limpio') { if (R.limpios.on) { if (R.manana.on) en(c, R.manana.hora || '08:00'); if (R.tarde.on) en(c, R.tarde.hora || antesShkia(c)); } }
+    else if (e.cat === 'mikve' && R.mikve.on) en(c, R.mikve.hora || antesShkia(c));
+  }
+  const p = ultimo();
+  if (R.hefsek.on && p && !purifDe(p.id)) { const d = Math.max(t, p.dia + S.criterios.minDias - 1); if (d < t + 30) for (let i = 0; i < 3; i++) en(d + i, R.hefsek.hora || antesShkia(d + i)); }
+  if (R.pastilla.on && simActiva()) for (const b of M.blisters(S.anti, 0, null, 60)) for (let d = Math.max(t, b.inicio); d <= Math.min(t + 60, b.finActivas); d++) en(d, S.anti.hora);
+  return [...new Set(l)].filter(x => x > Date.now()).sort((a, b) => a - b).slice(0, 150);
+}
+let envioPendiente = null;
+function sincronizarAvisos() {
+  if (demo || !S?.push || !hayPush() || Notification.permission !== 'granted') return;
+  const horas = horasDeAviso(); clearTimeout(envioPendiente);
+  envioPendiente = setTimeout(async () => { try { const x = await suscripcion(); if (x) await llamar('/guardar', { sub: x.endpoint, horas }); } catch (e) { /* sin conexión: se reintenta al próximo cambio */ } }, 1500);
+}
+async function quitarAvisos() {
+  try { const x = await suscripcion(); if (x) { await llamar('/borrar', { sub: x.endpoint }); await x.unsubscribe(); } } catch (e) {}
+}
+function cuadroAvisos() {
+  const nota = '<p><small>Para que lleguen con la app cerrada, un servidor guarda solo los horarios de aviso y la dirección anónima de tu celular. El aviso dice únicamente "Tenés un recordatorio". Abrí la app de vez en cuando para que programe los próximos.</small></p>';
+  if (demo) return '<div class="card"><h3>Notificaciones</h3><p class="muted">Se activan desde tu cuenta, no en la demostración.</p></div>';
+  if (!hayPush()) return '<div class="card"><h3>Notificaciones</h3><p class="muted">Instalá la app en la pantalla de inicio y abrila desde el ícono para activarlas (en iPhone, iOS 16.4 o más nuevo).</p></div>';
+  const on = S.push && Notification.permission === 'granted';
+  return `<div class="card"><h3>Notificaciones</h3>${on ? '<p><span class="tag">Activadas en este celular</span></p><div class="row"><button class="pri" data-a="pushProbar">Enviar una de prueba</button><button data-a="pushQuitar">Desactivar</button></div>' : '<button class="pri ancho" data-a="pushActivar">Activar notificaciones</button>'}${nota}</div>`;
+}
+
 function mostrarCodigo(c, despues) {
   hoja(`<h2>Tu código de recuperación</h2><p>Anotalo en un lugar seguro. Sirve si olvidás la contraseña, y no lo volvemos a mostrar.</p><p style="font:700 22px monospace;text-align:center;margin:16px 0">${c}</p><button class="pri ancho" data-a="${despues ? 'ofrecerBio' : 'cerrar'}">Ya lo anoté</button>`);
 }
@@ -676,12 +715,23 @@ const A = {
   volver: () => { cerrar(); if (vista === 'registro') privado = false; vista = vistas.pop() || 'inicio'; pintar(); scrollTo(0, 0); },
   deshacer: () => { if (!pasos.length) return; cerrar(); S = JSON.parse(pasos.pop()); ultimaFoto = JSON.stringify(S); Almacen.guardar(S); plan_ = null; fichaId = null; registrarGPS(); pintar(); },
   rav: formRav,
+  pushActivar: async () => {
+    try {
+      if (await Notification.requestPermission() !== 'granted') return hoja('<p>No diste permiso. Podés activarlo en los ajustes del celular, en las notificaciones de Luach.</p>');
+      const { clave } = await (await fetch(AVISOS + '/clave')).json();
+      const reg = await navigator.serviceWorker.ready;
+      await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: Uint8Array.from(atob(clave.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0)) });
+      S.push = true; guardar(); pintar(); hoja('<h2>Listo</h2><p>Las notificaciones quedaron activadas.</p><button class="pri" data-a="pushProbar">Enviar una de prueba</button>');
+    } catch (e) { hoja('<p>No se pudieron activar. Revisá la conexión y probá de nuevo.</p>'); }
+  },
+  pushProbar: async () => { try { const x = await suscripcion(), r = await llamar('/probar', { sub: x.endpoint }); hoja(r.ok ? '<p>Enviada. Te tiene que llegar en unos segundos.</p>' : '<p>No se pudo enviar. Desactivá y volvé a activar las notificaciones.</p>'); } catch (e) { hoja('<p>No se pudo enviar. Revisá la conexión.</p>'); } },
+  pushQuitar: async () => { S.push = false; guardar(); await quitarAvisos(); pintar(); },
   periodoEn: f => { cerrar(); formPeriodo(undefined, f); },
   bloquear: () => { Almacen.cerrar(); pantallaClave(); },
   resetDemo: () => { Almacen.borrarDemo(); datosDemo(); guardar(); pintar(); },
   copia: () => { const t = Almacen.copiaCifrada(); hoja(`<h2>Respaldo cifrado</h2><p class="muted">Solo se abre con tu contraseña.</p><textarea rows="6" readonly>${esc(t)}</textarea><p><button class="pri" id="cp">Copiar</button></p>`); $('#cp').onclick = () => navigator.clipboard.writeText(t).then(() => $('#cp').textContent = 'Copiado ✓').catch(() => { $('#modal textarea').select(); $('#cp').textContent = 'Seleccionado: copialo manualmente'; }); },
   restaurar: () => hoja(form('Restaurar respaldo', area('t', 'Pegá aquí el respaldo (reemplaza la cuenta de este dispositivo)')), d => { try { Almacen.restaurar(d.t.trim()); } catch (e) { return 'El texto no es un respaldo válido.'; } setTimeout(pantallaClave); }),
-  borrarCuenta: () => confirmar('¿Borrar tu cuenta y todos los datos?', () => { Almacen.borrarCuenta(); setTimeout(arrancar); }, 'Esta acción no se puede deshacer.')
+  borrarCuenta: () => confirmar('¿Borrar tu cuenta y todos los datos?', () => { if (S.push) quitarAvisos(); Almacen.borrarCuenta(); setTimeout(arrancar); }, 'Esta acción no se puede deshacer.')
 };
 document.addEventListener('click', e => {
   if (e.target.classList.contains('back')) return cerrar();
@@ -719,7 +769,7 @@ function ubicar(avisar) {
     S.perfil.gps = { lat: pos.coords.latitude, lng: pos.coords.longitude, tz }; registrarGPS(); S.perfil.ciudad = 'Mi ubicación'; ubicEstado = 'gps'; guardar(); pintar();
   }, porZona, { timeout: 8000, maximumAge: 600000 });
 }
-function iniciarUI() { const n = nuevoEstado(); S.anti = { ...n.anti, ...S.anti }; if ((S.v || 1) < 3) { S.perfil.mostrarHe = false; S.perfil.ubicAuto = true; S.anti.elegido = !!S.perfil.anticonc; S.v = 3; } registrarGPS(); for (const k of Object.keys(S.anti.ajustes || {})) if (k.includes('-')) { const n = Math.max(0, Math.round((M.rd(k) - M.rd(S.anti.inicio)) / (+S.anti.activos + +S.anti.pausa))); S.anti.ajustes[n] = S.anti.ajustes[k]; delete S.anti.ajustes[k]; } bSel = null; setTimeout(() => ubicar(false), 50); S.criterios = { ...n.criterios, ...S.criterios }; Object.assign(S.criterios, { beinonit: '30', beinonit24: false }); if (+S.criterios.minDias < 4) S.criterios.minDias = 4;
+function iniciarUI() { setTimeout(sincronizarAvisos, 200); const n = nuevoEstado(); S.anti = { ...n.anti, ...S.anti }; if ((S.v || 1) < 3) { S.perfil.mostrarHe = false; S.perfil.ubicAuto = true; S.anti.elegido = !!S.perfil.anticonc; S.v = 3; } registrarGPS(); for (const k of Object.keys(S.anti.ajustes || {})) if (k.includes('-')) { const n = Math.max(0, Math.round((M.rd(k) - M.rd(S.anti.inicio)) / (+S.anti.activos + +S.anti.pausa))); S.anti.ajustes[n] = S.anti.ajustes[k]; delete S.anti.ajustes[k]; } bSel = null; setTimeout(() => ubicar(false), 50); S.criterios = { ...n.criterios, ...S.criterios }; Object.assign(S.criterios, { beinonit: '30', beinonit24: false }); if (+S.criterios.minDias < 4) S.criterios.minDias = 4;
   for (const [id] of RECS) S.recordatorios[id] ||= { on: true, hora: '' }; delete S.recordatorios.estimado; for (const x of Object.values(S.recordatorios)) if (x.hora === '18:00') x.hora = '';
   pasos = []; vistas = []; ultimaFoto = JSON.stringify(S); fichaId = null; plan_ = null; cur = hoyCivil().slice(0, 7); sel = hoy(); privado = false; pintar(); }
 /* Botón "atrás" del celular: cierra lo abierto o vuelve a la pantalla anterior. */
@@ -746,7 +796,7 @@ function pantallaBienvenida() {
   $('#app').innerHTML = `<div class="card hero" style="max-width:420px;margin:6vh auto 12px;text-align:center"><div class="brand">Luach</div><p>Tu ficha, privada, en tu celular.</p>
   <div class="row" style="flex-direction:column;align-items:stretch"><button class="claro" data-a="crearCuenta">Crear mi cuenta</button><button class="borde" id="verDemo">Ver la demostración</button><button class="borde" data-a="restaurar">Restaurar un respaldo</button></div></div>
   ${puesta ? '' : `<div class="card" style="max-width:420px;margin:0 auto 12px"><h3>Primero instalala</h3><p>${ios ? 'En <b>Safari</b> tocá <b>Compartir</b> y después <b>Agregar a inicio</b>.' : 'En <b>Chrome</b> abrí el menú <b>⋮</b> y tocá <b>Instalar app</b>.'} Abrila desde el ícono y recién ahí creá tu cuenta.</p>${window.instalarPendiente ? '<button class="pri ancho" id="instalar">Instalar</button>' : ''}</div>`}
-  <div class="card" style="max-width:420px;margin:0 auto"><small>Lo que cargás no sale de este celular. La app organiza y calcula: no decide halajá ni da indicaciones médicas. Los cálculos todavía no fueron revisados por un Rav.</small></div>`;
+  <div class="card" style="max-width:420px;margin:0 auto"><small>Lo que cargás no sale de este celular (si activás las notificaciones, se envían solo los horarios de aviso). La app organiza y calcula: no decide halajá ni da indicaciones médicas. Los cálculos todavía no fueron revisados por un Rav.</small></div>`;
   $('#verDemo').onclick = abrirDemo;
   const b = $('#instalar'); if (b) b.onclick = () => window.instalarPendiente.prompt();
 }

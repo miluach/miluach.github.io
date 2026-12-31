@@ -213,7 +213,7 @@ function vFicha() {
   const l = periodos(), i = l.findIndex(x => x.id === p.id), q = l[i - 1], hf = purifDe(p.id), pl = hf && planDe(hf), t = hoy();
   const r = M.vestot(p, q, S.criterios);
   let out = `${avisoPatron()}<div class="row between"><button data-a="pasar" data-v="-1" ${i ? '' : 'disabled'}>‹ Anterior</button><small>Ficha ${i + 1} de ${l.length}</small><button data-a="pasar" data-v="1" ${i < l.length - 1 ? '' : 'disabled'}>Siguiente ›</button></div>
-  <h1 style="margin-top:10px">Ficha del ${fgc(M.rd(p.inicio))}</h1>
+  <h1 style="margin-top:10px">Ficha del ${fgc(M.rd(p.inicio))}</h1><p><button class="pri ancho" data-a="rav">Enviar al Rav</button></p>
   <section class="hoja"><div class="titulo"><span>Período ${he('וסת')}</span><button class="link" data-a="editPeriodo" data-v="${p.id}">Editar</button></div>
   ${dato('Fecha gregoriana', `${diaSem(M.rd(p.inicio))} ${fgc(M.rd(p.inicio))}`)}${dato('Fecha hebrea', fhe(p.dia) + (p.parte === 'noche' ? `<br><small>Empezó la noche del ${fgc(M.rd(p.inicio) < p.dia ? M.rd(p.inicio) : p.dia - 1)}</small>` : ''))}${dato('Oná', p.parte === 'dia' ? bi('Diurna', 'עונת יום') : bi('Nocturna', 'עונת לילה'))}${dato('Hora', p.hora ? esc(p.hora) : '—')}${dato('Intervalo desde el anterior', q ? `${p.dia - q.dia + 1} días` : '—')}${p.notas ? dato('Notas', esc(p.notas)) : ''}</section>`;
 
@@ -509,6 +509,38 @@ function cuadroBio() {
   if (!bioPosible) return '<p class="muted">Face ID no está disponible acá. Funciona con la app en su propia dirección; dentro del visor de Claude está bloqueado.</p>';
   return '<button class="pri" data-a="bioActivar">Activar Face ID</button>';
 }
+/* Resumen para el Rav. Se arma solo con lo marcado; el registro personal (relaciones) no se lee nunca acá. */
+function textoRav(o) {
+  const p = periodoFicha(), f = n => `${diaSem(n)} ${fgc(n)}`, he_ = n => `${M.hd(n).getDate()} ${M.hd(n).getMonthName()}`;
+  const ona = x => x === 'dia' ? 'de día' : 'de noche', l = ['Consulta para el Rav'];
+  if (o.consulta) l.push('', o.consulta);
+  if (p && o.ficha) {
+    l.push('', `Período: ${f(M.rd(p.inicio))} (${he_(p.dia)}), ${ona(p.parte)}${p.hora ? ', ' + p.hora : ''}`);
+    const h = purifDe(p.id), pl = h && planDe(h);
+    if (h) l.push(`Hefsek Tahará: ${f(M.rd(h.fecha))} ${h.hora}, día ${pl.diaFlujo}, ${{ limpio: 'limpio', duda: 'con duda', no: 'no limpio' }[h.resultado]}. Moj Dajuk: ${h.moj ? 'sí' : 'no anotado'}`);
+    else l.push('Hefsek Tahará: pendiente');
+    if (pl?.valido) {
+      const est = x => !x || x.estado === 'pendiente' ? 'pendiente' : x.estado === 'omitida' ? 'omitida' : x.res === 'consulta' ? 'CONSULTAR' : x.res === 'limpio' ? 'limpia' : 'hecha';
+      l.push('', 'Siete días limpios (mañana / tarde):', ...pl.limpios.map(d => `${d.n}. ${fgc(d.dia)}: ${est(h.bedikot[d.n]?.m)} / ${est(h.bedikot[d.n]?.t)}`), `Mikve: noche del ${f(M.rd(pl.mikve.fechaCivil))}`);
+    }
+  }
+  if (p && o.onot) { const L = periodos(), i = L.findIndex(x => x.id === p.id); l.push('', 'Onot:', ...M.vestot(p, L[i - 1], S.criterios).vestot.map(v => `${M.TIPOS[v.tipo][0]}: ${f(v.dia)} (${he_(v.dia)}), ${ona(v.parte)}`)); }
+  if (o.historial) l.push('', 'Períodos anteriores:', ...periodos().slice(-6).map(x => `${fgc(M.rd(x.inicio))} (${he_(x.dia)}), ${ona(x.parte)}`));
+  if (o.pastillas && simActiva()) l.push('', `Toma pastillas anticonceptivas${S.anti.nombre ? ' (' + S.anti.nombre + ')' : ''}.`);
+  if (o.notas && p) { const h = purifDe(p.id), n = [p.notas, h?.notas, ...Object.entries(h?.bedikot || {}).filter(([, b]) => b.obs).map(([d, b]) => `Día ${d}: ${b.obs}`)].filter(Boolean); if (n.length) l.push('', 'Notas:', ...n); }
+  return l.join('\n');
+}
+function formRav() {
+  const chk = (n, t, v) => `<label class="chk"><input type="checkbox" name="${n}" ${v ? 'checked' : ''}>${t}</label>`;
+  hoja(`<h2 style="margin-top:4px">Enviar al Rav</h2><p class="muted">Vos elegís qué va. El registro personal no se incluye nunca.</p><div id="rav">${area('consulta', 'Tu pregunta (opcional)')}${chk('ficha', 'Ficha de este ciclo', true)}${chk('onot', 'Mis Onot', true)}${chk('historial', 'Períodos anteriores', false)}${S.perfil.anticonc ? chk('pastillas', 'Que tomo pastillas', false) : ''}${chk('notas', 'Mis notas y observaciones', false)}
+  <label>Así se va a enviar<textarea id="ravTexto" rows="10" readonly></textarea></label></div><div class="row"><button class="pri" id="ravEnviar">Compartir</button><button id="ravCopiar">Copiar</button></div>`);
+  const c = $('#rav'), t = $('#ravTexto');
+  const armar = () => { t.value = textoRav({ consulta: c.querySelector('[name=consulta]').value.trim(), ...Object.fromEntries([...c.querySelectorAll('input[type=checkbox]')].map(i => [i.name, i.checked])) }); };
+  c.oninput = c.onchange = armar; armar();
+  const copiar = () => navigator.clipboard.writeText(t.value).then(() => { $('#ravCopiar').textContent = 'Copiado ✓'; }).catch(() => { t.select(); $('#ravCopiar').textContent = 'Seleccionado: copialo'; });
+  $('#ravCopiar').onclick = copiar;
+  $('#ravEnviar').onclick = () => navigator.share ? navigator.share({ text: t.value }).catch(() => {}) : copiar();
+}
 function mostrarCodigo(c, despues) {
   hoja(`<h2>Tu código de recuperación</h2><p>Anotalo en un lugar seguro. Sirve si olvidás la contraseña, y no lo volvemos a mostrar.</p><p style="font:700 22px monospace;text-align:center;margin:16px 0">${c}</p><button class="pri ancho" data-a="${despues ? 'ofrecerBio' : 'cerrar'}">Ya lo anoté</button>`);
 }
@@ -643,6 +675,7 @@ const A = {
   ofrecerBio: () => hoja('<h2>¿Querés entrar con Face ID?</h2><p>Es más rápido. La contraseña queda como respaldo.</p><div class="row"><button class="pri" data-a="bioActivar">Activar</button><button data-a="cerrar">Ahora no</button></div>'),
   volver: () => { cerrar(); if (vista === 'registro') privado = false; vista = vistas.pop() || 'inicio'; pintar(); scrollTo(0, 0); },
   deshacer: () => { if (!pasos.length) return; cerrar(); S = JSON.parse(pasos.pop()); ultimaFoto = JSON.stringify(S); Almacen.guardar(S); plan_ = null; fichaId = null; registrarGPS(); pintar(); },
+  rav: formRav,
   periodoEn: f => { cerrar(); formPeriodo(undefined, f); },
   bloquear: () => { Almacen.cerrar(); pantallaClave(); },
   resetDemo: () => { Almacen.borrarDemo(); datosDemo(); guardar(); pintar(); },

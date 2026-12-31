@@ -815,7 +815,7 @@ function pantallaBienvenida() {
   <ul>${[['Tus fechas calculadas','Onot, Hefsek, siete días limpios y mikve'],['Recordatorios discretos','El aviso no muestra nada personal'],['Solo vos entrás','Con contraseña o Face ID']].map(([t, d]) => `<li><i></i><div><b>${t}</b><small>${d}</small></div></li>`).join('')}</ul>
   <button class="pri ancho" data-a="crearCuenta">Crear mi cuenta</button><button class="ancho" id="verDemo">Ver la demostración</button><button class="link" data-a="restaurar">Restaurar un respaldo</button></div>
   ${puesta ? '' : `<div class="card" style="max-width:420px;margin:0 auto 12px"><h3>Primero instalala</h3><p>${ios ? 'En <b>Safari</b> tocá <b>Compartir</b> y después <b>Agregar a inicio</b>.' : 'En <b>Chrome</b> abrí el menú <b>⋮</b> y tocá <b>Instalar app</b>.'} Abrila desde el ícono y recién ahí creá tu cuenta.</p>${window.instalarPendiente ? '<button class="pri ancho" id="instalar">Instalar</button>' : ''}</div>`}
-  <div class="card" style="max-width:420px;margin:0 auto"><small>Lo que cargás no sale de este celular (si activás las notificaciones, se envían solo los horarios de aviso). La app organiza y calcula: no decide halajá ni da indicaciones médicas. <b>Ante cualquier duda, consultá siempre con tu Rav.</b> Los cálculos todavía no fueron revisados por un Rav.</small></div>`;
+  <div class="card" style="max-width:420px;margin:0 auto"><small>Lo que cargás no sale de este celular (si activás las notificaciones, se envían solo los horarios de aviso). La app organiza y calcula: no decide halajá ni da indicaciones médicas. <b>Ante cualquier duda, consultá siempre con tu Rav.</b></small></div>`;
   $('#verDemo').onclick = abrirDemo;
   const b = $('#instalar'); if (b) b.onclick = () => window.instalarPendiente.prompt();
 }

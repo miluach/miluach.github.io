@@ -4,6 +4,7 @@ if ('serviceWorker' in navigator) {
   const habia = !!navigator.serviceWorker.controller; let recargado = false;
   navigator.serviceWorker.addEventListener('controllerchange', () => { if (habia && !recargado) { recargado = true; location.reload(); } });
   navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(reg => {
+    if (!reg) return;
     const avisar = () => {
       if (!reg.waiting || !navigator.serviceWorker.controller || document.getElementById('nueva')) return;
       const d = document.createElement('div'); d.id = 'nueva';

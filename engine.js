@@ -85,7 +85,7 @@
   const TIPOS = {
     haflaga: ['Onat HaFlagá', 'וסת הפלגה'],
     jodesh: ['Onat HaJodesh', 'וסת החודש'],
-    beinonit: ['Onat HaBenonit', 'וסת הבינונית'],
+    beinonit: ['Onat Benonit', 'וסת הבינונית'],
     orzarua: ['Oná Or Zarúa', 'עונת אור זרוע']
   };
 
@@ -144,7 +144,7 @@
         intervalo: k,
         regla: `Día ${k} contando el día de inicio como día 1${c.beinonit24 ? ', durante las 24 horas' : ', en la misma oná'}.`,
         datos: `Último inicio: ${h.render('es')} (oná ${onaTxt}).`,
-        criterio: `Onat HaBenonit: día ${c.beinonit === '30y31' ? '30 y 31' : c.beinonit}.`
+        criterio: `Onat Benonit: día ${c.beinonit === '30y31' ? '30 y 31' : c.beinonit}.`
       });
     }
 
@@ -241,6 +241,15 @@
     }
     return out.sort((x, y) => Math.abs(x.total) - Math.abs(y.total));
   }
-  const api = { blisters, planificar, opciones, CIUDADES, CRITERIOS_BASE, PERFILES, TIPOS, rd, iso, hd, greg, zmanim, onaDe, onaPrevia, vestot, purificacion, estadisticas, estimados, ordenar };
+  /* Aviso de posible patrón fijo: tres intervalos iguales seguidos, o tres inicios seguidos el mismo día del mes hebreo, siempre en la misma oná.
+     No decide que haya veset kavúa: solo sirve para sugerir la consulta. */
+  function patron(periodos) {
+    const p = ordenar(periodos), u = p.slice(-4), misma = l => l.every(x => x.parte === l[0].parte);
+    if (u.length === 4 && misma(u.slice(1))) { const i = u.slice(1).map((x, k) => x.dia - u[k].dia + 1); if (i.every(n => n === i[0])) return { tipo: 'intervalo', valor: i[0] }; }
+    const t = p.slice(-3);
+    if (t.length === 3 && misma(t)) { const d = t.map(x => hd(x.dia).getDate()); if (d.every(n => n === d[0]) && t[2].dia - t[0].dia < 75) return { tipo: 'mes', valor: d[0] }; }
+    return null;
+  }
+  const api = { patron, blisters, planificar, opciones, CIUDADES, CRITERIOS_BASE, PERFILES, TIPOS, rd, iso, hd, greg, zmanim, onaDe, onaPrevia, vestot, purificacion, estadisticas, estimados, ordenar };
   if (typeof module !== 'undefined') module.exports = api; else root.Motor = api;
 })(typeof window !== 'undefined' ? window : globalThis);

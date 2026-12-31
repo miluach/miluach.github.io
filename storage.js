@@ -1,7 +1,7 @@
 /* Capa de persistencia. Para pasar a cuentas en servidor se reemplaza solo este archivo.
    Cuenta propia: AES-GCM 256 con clave derivada (PBKDF2) de la contraseña; sin ella no se puede leer. */
 (function () {
-  const VAULT = 'luach.vault', DEMO = 'luach.demo', BIO = 'luach.bio';
+  const VAULT = 'luach.vault', DEMO = 'luach.demo', BIO = 'luach.bio', REC = 'luach.rec';
   const mem = {};
   const ls = {
     get: k => { try { return localStorage.getItem(k); } catch (e) { return mem[k] || null; } },
@@ -36,6 +36,15 @@
     pendiente = null;
   }
   let key = null, salt = null, cola = Promise.resolve();
+  /* Código de recuperación: guarda la clave de la cuenta cifrada con un código al azar que solo tiene la persona. */
+  const LETRAS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+  const limpiar = c => String(c).toUpperCase().replace(/[^A-Z0-9]/g, '');
+  async function crearCodigo(bits) {
+    const codigo = [...azar(16)].map(n => LETRAS[n % LETRAS.length]).join('').replace(/(.{4})(?=.)/g, '$1-');
+    const s = azar(16), iv = azar(12), sobre = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, await derive(limpiar(codigo), s), bits);
+    ls.set(REC, JSON.stringify({ salt: b64(s), iv: b64(iv), sobre: b64(sobre) }));
+    return codigo;
+  }
   async function escribir(state) {
     const iv = crypto.getRandomValues(new Uint8Array(12));
     const data = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, new TextEncoder().encode(JSON.stringify(state)));
@@ -71,7 +80,17 @@
       key = k; salt = un(o.salt); return JSON.parse(new TextDecoder().decode(d));
     },
     hayCuenta: () => !!ls.get(VAULT),
-    async crear(pass, state) { salt = crypto.getRandomValues(new Uint8Array(16)); key = await derive(pass, salt); await escribir(state); },
+    async crear(pass, state) { salt = azar(16); const bits = await bitsDe(pass, salt); key = await claveDe(bits); ls.del(BIO); await escribir(state); return crearCodigo(bits); },
+    hayCodigo: () => !!ls.get(REC),
+    async nuevoCodigo(pass) { const o = JSON.parse(ls.get(VAULT)), bits = await bitsDe(pass, un(o.salt));
+      await crypto.subtle.decrypt({ name: 'AES-GCM', iv: un(o.iv) }, await claveDe(bits), un(o.data)); return crearCodigo(bits); },
+    /* Con el código se abre la cuenta y se elige una contraseña nueva. Devuelve {estado, codigo}: el código anterior deja de servir. */
+    async recuperar(codigo, passNueva) {
+      const c = JSON.parse(ls.get(REC)), o = JSON.parse(ls.get(VAULT));
+      const bits = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: un(c.iv) }, await derive(limpiar(codigo), un(c.salt)), un(c.sobre));
+      const estado = JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: un(o.iv) }, await claveDe(bits), un(o.data))));
+      return { estado, codigo: await this.crear(passNueva, estado) };
+    },
     async abrir(pass) {
       const o = JSON.parse(ls.get(VAULT)); const s = un(o.salt); const k = await derive(pass, s);
       const d = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: un(o.iv) }, k, un(o.data));
@@ -85,8 +104,8 @@
     },
     demo() { try { return JSON.parse(ls.get(DEMO)); } catch (e) { return null; } },
     borrarDemo: () => ls.del(DEMO),
-    borrarCuenta: () => { key = null; ls.del(VAULT); ls.del(BIO); },
+    borrarCuenta: () => { key = null; ls.del(VAULT); ls.del(BIO); ls.del(REC); },
     copiaCifrada: () => ls.get(VAULT),
-    restaurar(txt) { const o = JSON.parse(txt); if (!o.salt || !o.iv || !o.data) throw new Error('formato'); ls.set(VAULT, txt); ls.del(BIO); key = null; }
+    restaurar(txt) { const o = JSON.parse(txt); if (!o.salt || !o.iv || !o.data) throw new Error('formato'); ls.set(VAULT, txt); ls.del(BIO); ls.del(REC); key = null; }
   };
 })();

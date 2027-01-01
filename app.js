@@ -150,7 +150,7 @@ function vInicio() {
   <div class="card"><h3>Lo que viene</h3>${prox.map(itemEv).join('') || '<p class="muted">Sin fechas próximas.</p>'}</div></div>`;
 }
 const lugarTxt = () => S.perfil.ubicAuto ? (ubicEstado === 'gps' ? 'Tu ubicación actual' : `${esc(S.perfil.ciudad)} · según la zona horaria del teléfono`) : `${esc(S.perfil.ciudad)} · elegida a mano`;
-const preguntaPastillas = () => `<div class="card"><h3>¿Tomás pastillas anticonceptivas?</h3><p class="muted">Según tu respuesta, la app muestra unas opciones u otras.</p><div class="row" style="margin-top:8px"><button class="pri" data-a="pastillas" data-v="si">Sí, tomo</button><button data-a="pastillas" data-v="no">No tomo</button></div></div>`;
+const preguntaPastillas = () => `<div class="card"><h3>¿Tomás pastillas anticonceptivas?</h3>${RAV_PASTILLAS}<p class="muted">Según tu respuesta, la app muestra unas opciones u otras.</p><div class="row" style="margin-top:8px"><button class="pri" data-a="pastillas" data-v="si">Sí, tomo</button><button data-a="pastillas" data-v="no">No tomo</button></div></div>`;
 /* Por defecto, los avisos de la tarde salen 30 minutos antes de la Shekiá. */
 const antesShkia = n => { const [h, m] = M.zmanim(M.iso(n), S.perfil.ciudad).shkia.split(':').map(Number), x = h * 60 + m - 30; return `${String(Math.floor(x / 60)).padStart(2, '0')}:${String(x % 60).padStart(2, '0')}`; };
 function recordatoriosHoy() {
@@ -259,7 +259,7 @@ function vHistorial() {
 
 /* ---------- anticonceptivos (organización y simulación) ---------- */
 const simActiva = () => S.perfil.anticonc && S.anti.inicio;
-const RAV_PASTILLAS = '<div class="warn"><b>Primero preguntale a tu Rav.</b> No tomes ni cambies pastillas para mover fechas sin su consentimiento. Consultá también con tu médico.</div>';
+const RAV_PASTILLAS = '<div class="warn"><b>Es necesario tener permiso de un Rav.</b> No empieces, frenes ni cambies anticonceptivos sin su permiso. Consultá también con tu médico.</div>';
 const AVISO = RAV_PASTILLAS + '<div class="warn">Es una cuenta de calendario, no una indicación médica. Antes de cambiar la toma hablá con tu médico. El sangrado puede aparecer en otra fecha, incluso durante el viaje.</div>';
 const largoSang = () => Math.round(M.estadisticas(S.periodos).promDur || 5);
 const blisterHoy = () => Math.max(0, M.blisters(S.anti, 0, 0, 60).filter(b => b.inicio <= hoy()).length - 1);
@@ -301,7 +301,7 @@ function tarjetaAjuste() {
 function vAnti() {
   const a = S.anti, t = hoy();
   if (!a.elegido) return `<h1>Anticonceptivos</h1>${preguntaPastillas()}`;
-  if (!S.perfil.anticonc) return `<h1>Anticonceptivos</h1><div class="card"><h3>No tomo pastillas</h3><p>Los próximos períodos se estiman con tu historial y no hay nada que modificar.</p><div class="row"><button data-a="ir" data-v="planificar">Ver próximos períodos</button><button data-a="pastillas" data-v="si">Ahora sí tomo</button></div></div>`;
+  if (!S.perfil.anticonc) return `<h1>Anticonceptivos</h1>${RAV_PASTILLAS}<div class="card"><h3>No tomo pastillas</h3><p>Los próximos períodos se estiman con tu historial y no hay nada que modificar.</p><div class="row"><button data-a="ir" data-v="planificar">Ver próximos períodos</button><button data-a="pastillas" data-v="si">Ahora sí tomo</button></div></div>`;
   if (!a.inicio) return `<h1>Mis pastillas</h1><div class="card"><h3>¿Cuándo empezaste el blíster?</h3><div class="row"><button class="pri" data-a="empiezoHoy">Empecé hoy</button><button data-a="editAnti">Otra fecha</button></div></div>`;
   const { l, b, dia, abierto } = actual(), total = b.activos + b.pausa, hk = M.iso(t), tomada = a.tomas[hk] === true;
   const empezado = t >= b.inicio, titulo = !empezado ? `Empezás el ${fgc(b.inicio)}` : abierto ? `Día ${dia} de ${b.activos}` : `Descanso, día ${dia - b.activos} de ${b.pausa}`;
@@ -478,7 +478,7 @@ function vAjustes() {
   <form class="card" data-f="perfil"><h3>Perfil personal</h3>${i('nombre', 'Nombre', P.nombre)}${i('nac', 'Nacimiento (gregoriano)', P.nac, 'date')}${i('nacHe', 'Nacimiento hebreo (se completa solo; corregilo si naciste después de la puesta del sol)', P.nacHe)}${i('boda', 'Casamiento (opcional)', P.boda, 'date')}
   ${k('ubicAuto', 'Usar mi ubicación actual para los horarios', P.ubicAuto)}<p><button type="button" data-a="ubicar">Actualizar ubicación</button> <small>${lugarTxt()}</small></p>${s('ciudad', 'Ciudad (si la ubicación está desactivada)', Object.entries(M.CIUDADES).map(([n, c]) => [n, `${n}, ${c[3]}`]), P.ciudad)}<small>Zona horaria: ${M.CIUDADES[P.ciudad][2]}</small>
   ${s('idioma', 'Idioma', [['es', 'Español (términos en hebreo)']], P.idioma)}${k('mostrarHe', 'Mostrar más texto en hebreo', P.mostrarHe)}
-  ${s('anticonc', 'Anticonceptivos', [['no', 'No tomo anticonceptivos hormonales'], ['si', 'Tomo anticonceptivos hormonales']], P.anticonc ? 'si' : 'no')}
+  ${s('anticonc', 'Anticonceptivos', [['no', 'No tomo anticonceptivos hormonales'], ['si', 'Tomo anticonceptivos hormonales']], P.anticonc ? 'si' : 'no')}${RAV_PASTILLAS}
   <label>Información adicional (opcional)<textarea name="extra" rows="2">${esc(P.extra)}</textarea></label><p style="margin-top:12px"><button class="pri">Guardar perfil</button></p></form>
 
   <form class="card" data-f="criterios"><h3>Mi configuración de cálculo</h3><p class="muted">Cargá las reglas que ya seguís. La app solo las aplica.</p>
@@ -693,7 +693,7 @@ function vBienvenida() {
   const pasos_ = [
     ['¿Cuál es tu comunidad?', 'Cambia algunos valores, como el día del Hefsek.', op('perfil', 'sefaradi', 'Sefaradí', 'Hefsek a partir del día 4') + op('perfil', 'ashkenazi', 'Ashkenazí', 'Hefsek a partir del día 5') + op('perfil', 'jabad', 'Jabad', 'Hefsek a partir del día 5')],
     ['¿Sos regular o irregular?', 'Regular es cuando tu Rav ya te confirmó un patrón fijo.', op('seguimiento', 'irregular', 'Irregular o no sé') + op('seguimiento', 'regular', 'Regular') + (resp.seguimiento === 'regular' ? op('regularTipo', 'intervalo', 'Cada cierta cantidad de días') + op('regularTipo', 'mes', 'El mismo día del mes hebreo') + (resp.regularTipo === 'mes' ? num('regularDiaMes', 'Día del mes hebreo', 30) : num('regularDias', 'Cada cuántos días (contando el de inicio)', 90)) : '')],
-    ['¿Tomás pastillas anticonceptivas?', 'Así la app muestra o esconde esas opciones.', op('pastillas', 'no', 'No') + op('pastillas', 'si', 'Sí')],
+    ['¿Tomás pastillas anticonceptivas?', 'Así la app muestra o esconde esas opciones. Para tomarlas es necesario tener permiso de un Rav.', op('pastillas', 'no', 'No') + op('pastillas', 'si', 'Sí')],
     ['¿En qué ciudad estás?', 'Se usa para los horarios de la puesta del sol.', `<label>Ciudad<select data-resp="ciudad">${opts(Object.entries(M.CIUDADES).map(([n, c]) => [n, `${n}, ${c[3]}`]), resp.ciudad || S.perfil.ciudad)}</select></label><small>Si no la cambiás, la app usa la ubicación de tu teléfono.</small>`]
   ];
   const [titulo, sub, cuerpo] = pasos_[paso];
